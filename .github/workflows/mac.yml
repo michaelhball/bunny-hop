@@ -1,0 +1,21 @@
+name: Mac CI
+on:
+  push:
+    paths: ['mac/**', '.github/workflows/mac.yml']
+  pull_request:
+    paths: ['mac/**', '.github/workflows/mac.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: command -v tmux || brew install tmux
+      - run: mac/build.sh
+      - name: Run companion and transport tests with the bundled runtime
+        run: '"mac/build/bunny hop.app/Contents/Resources/runtime/bin/python3" -m unittest discover -s mac/tests -v'

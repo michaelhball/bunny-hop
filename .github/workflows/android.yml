@@ -1,5 +1,10 @@
-name: CI
-on: [push, pull_request]
+name: Android CI
+on:
+  push:
+    paths: ['android/**', '.github/workflows/android.yml']
+  pull_request:
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -15,7 +20,5 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Ensure tmux is installed
-        run: command -v tmux || (sudo apt-get update && sudo apt-get install -y tmux)
-      - run: python3 -m unittest discover -s tests -v
-      - run: ./gradlew --no-daemon assembleDebug lintDebug
+      - run: ./gradlew --no-daemon assembleDebug lintDebug testDebugUnitTest
+        working-directory: android

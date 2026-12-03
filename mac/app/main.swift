@@ -1,0 +1,156 @@
+import AppKit
+import CoreImage
+import ApplicationServices
+
+final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let menu = NSMenu()
+    private let state = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
+    private let input = Pipe()
+    private let output = Pipe()
+    private let bridge = Process()
+    private var buffer = Data()
+    private var panel: NSWindow?
+    private var expiry: Timer?
+    private var displayedLink: String?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        item.button?.image = NSImage(systemSymbolName: "hare.fill", accessibilityDescription: "bunny hop")
+        item.button?.toolTip = "bunny hop"
+        menu.delegate = self
+        menu.addItem(state)
+        menu.addItem(.separator())
+        entry("Pair Android phone…", #selector(pair))
+        entry("Window permissions…", #selector(permissions))
+        entry("Forget paired phones…", #selector(forget))
+        menu.addItem(.separator())
+        entry("Quit bunny hop", #selector(quit))
+        item.menu = menu
+        let resources = Bundle.main.resourceURL!
+        bridge.executableURL = resources.appendingPathComponent("runtime/bin/python3")
+        bridge.arguments = ["-E", "-s", "-B", "-u", resources.appendingPathComponent("bridge/companion.py").path]
+        bridge.environment = ["HOME": NSHomeDirectory(), "PATH": "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+                              "LANG": "en_US.UTF-8"]
+        bridge.standardInput = input
+        bridge.standardOutput = output
+        output.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            let bytes = handle.availableData
+            if bytes.isEmpty { handle.readabilityHandler = nil; return }
+            DispatchQueue.main.async { self?.receive(bytes) }
+        }
+        bridge.terminationHandler = { [weak self] _ in
+            DispatchQueue.main.async { self?.state.title = "Bridge stopped · quit and reopen bunny hop" }
+        }
+        do { try bridge.run() } catch { state.title = error.localizedDescription }
+    }
+
+    private func entry(_ title: String, _ action: Selector) {
+        let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+        entry.target = self
+    }
+    func menuWillOpen(_ menu: NSMenu) { send("status") }
+    private func send(_ line: String) {
+        guard bridge.isRunning else { return }
+        try? input.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8))
+    }
+    private func receive(_ data: Data) {
+        buffer.append(data)
+        while let end = buffer.firstIndex(of: 10) {
+            let line = Data(buffer[..<end])
+            buffer.removeSubrange(...end)
+            guard let json = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
+            if let count = json["devices"] as? Int {
+                state.title = count == 0 ? "Ready to pair" : "Ready · \(count) paired"
+            }
+            if json["paired"] as? Bool == true { panel?.close() }
+            if let error = json["error"] as? String { state.title = error }
+            if let link = json["link"] as? String { showPairing(link) }
+        }
+    }
+
+    @objc func pair() {
+        panel?.close()
+        send("pair")
+    }
+    private func showPairing(_ link: String) {
+        let qr = CIFilter(name: "CIQRCodeGenerator")!
+        qr.setValue(Data(link.utf8), forKey: "inputMessage")
+        qr.setValue("M", forKey: "inputCorrectionLevel")
+        guard let output = qr.outputImage else { return }
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
+        guard let bitmap = CIContext().createCGImage(scaled, from: scaled.extent) else { return }
+        let image = NSImageView()
+        image.image = NSImage(cgImage: bitmap, size: .zero)
+        image.imageScaling = .scaleProportionallyUpOrDown
+        image.wantsLayer = true
+        image.layer?.backgroundColor = NSColor.white.cgColor
+        let title = NSTextField(labelWithString: "Pair your phone")
+        title.font = .systemFont(ofSize: 24, weight: .semibold)
+        let hint = NSTextField(wrappingLabelWithString: "On the same Wi-Fi, open bunny hop on Android and tap Scan Mac QR code. This code works once and expires in 3 minutes.")
+        hint.preferredMaxLayoutWidth = 300
+        displayedLink = link
+        let copy = NSButton(title: "Copy pairing link", target: self, action: #selector(copyLink))
+        let stack = NSStackView(views: [title, image, hint, copy])
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 16
+        stack.edgeInsets = NSEdgeInsets(top: 22, left: 22, bottom: 22, right: 22)
+        image.widthAnchor.constraint(equalToConstant: 272).isActive = true
+        image.heightAnchor.constraint(equalToConstant: 272).isActive = true
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 364, height: 490),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = "bunny hop"
+        window.contentView = stack
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        window.center()
+        panel = window
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+        expiry?.invalidate()
+        expiry = Timer.scheduledTimer(withTimeInterval: 180, repeats: false) { [weak window] _ in window?.close() }
+    }
+    @objc func copyLink() {
+        guard let link = displayedLink else { return }
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(link, forType: .string)
+        board.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+    }
+    func windowWillClose(_ notification: Notification) {
+        expiry?.invalidate()
+        displayedLink = nil
+        panel = nil
+        send("cancel")
+    }
+    @objc func permissions() {
+        let alert = NSAlert()
+        alert.messageText = "Window permissions"
+        alert.informativeText = "Whole-app pins work immediately. Individual windows may need Accessibility access for bunny hop. iTerm and browser windows can also request Automation permission the first time you use them."
+        alert.addButton(withTitle: "Open Accessibility Settings")
+        alert.addButton(withTitle: "Done")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
+        }
+    }
+    @objc func forget() {
+        let alert = NSAlert()
+        alert.messageText = "Forget all paired phones?"
+        alert.informativeText = "Each phone will need to scan a new code."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Forget phones")
+        if alert.runModal() == .alertSecondButtonReturn { panel?.close(); send("revoke") }
+    }
+    @objc func quit() { NSApp.terminate(nil) }
+    func applicationWillTerminate(_ notification: Notification) {
+        output.fileHandleForReading.readabilityHandler = nil
+        try? input.fileHandleForWriting.close()
+    }
+}
+let app = NSApplication.shared
+app.setActivationPolicy(.accessory)
+let companion = Companion()
+app.delegate = companion
+app.run()

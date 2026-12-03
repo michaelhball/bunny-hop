@@ -22,7 +22,7 @@ for line in sys.stdin:
 """)
             interpreter.chmod(0o700)
             with patch.dict(os.environ, PATH=folder + os.pathsep + os.environ["PATH"]):
-                focus = ItermFocus("test-script")
+                focus = ItermFocus(__file__)
                 try:
                     self.assertEqual(focus.select("first", {}), "/dev/test")
                     original = focus.process

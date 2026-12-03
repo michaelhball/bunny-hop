@@ -12,9 +12,11 @@ from threading import Lock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 if __package__:
-    from .iterm_focus import ItermFocus
+    from . import conversations
+    from .iterm_focus import ItermFocus, ScriptWorker
 else:
-    from iterm_focus import ItermFocus
+    import conversations
+    from iterm_focus import ItermFocus, ScriptWorker
 
 PORT = 47831
 TARGET = re.compile(r"\$\d+:@\d+")
@@ -43,6 +45,7 @@ class Deck:
         self.action_lock = Lock()
         self.tabs = None
         self.focus = ItermFocus(ITERM_SCRIPT)
+        self.mac_apps = ScriptWorker(Path(__file__).with_name("mac_apps.js"))
 
     def clients(self):
         rows = run("tmux", "list-clients", "-F", CLIENT_FORMAT).splitlines()
@@ -147,11 +150,32 @@ class Deck:
             raise ValueError("Unknown application")
         run("open", "-a", name)
 
+    def mac_target(self, path, listing=False):
+        parts = path.split("/")
+        if parts == ["", "apps"] and listing:
+            return self.mac_apps.call({"op": "apps"})
+        if len(parts) not in (3, 4) or parts[:2] != ["", "apps"]:
+            raise ValueError("Invalid app destination")
+        if not all(re.fullmatch(r"[a-zA-Z0-9._-]{1,255}", key) for key in parts[2:]):
+            raise ValueError("Invalid app destination")
+        if listing and len(parts) != 3:
+            raise ValueError("Invalid window list")
+        return self.mac_apps.call({"op": "windows" if listing else "focus", "app": parts[2],
+                                   "window": parts[3] if len(parts) == 4 else None})
+
     def action(self, path, source=None):
         if path == "/mic":
             run("open", "-g", "superwhisper://record")
+        elif path.startswith("/chat/"):
+            parts = path.split("/")
+            if len(parts) != 4 or parts[2] not in conversations.ROUTES or not SESSION_ID.fullmatch(parts[3]):
+                raise ValueError("Invalid conversation")
+            bundle, prefix = conversations.ROUTES[parts[2]]
+            run("open", "-b", bundle, prefix + parts[3])
         elif path.startswith("/tab/"):
             self.focus_tab(path[5:])
+        elif path.startswith("/apps/"):
+            self.mac_target(path)
         elif path.startswith("/app/"):
             self.activate(path[5:])
         elif path.startswith("/window/") and TARGET.fullmatch(path[8:]):
@@ -192,14 +216,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def authorized(self):
+        return hmac.compare_digest(self.headers.get("Authorization", "").encode(),
+                                   self.server.authorization)
+
     def handle_api(self, post):
         # Only empty requests are supported. Close on unexpected bodies so bytes
         # from one request cannot be interpreted as the next persistent request.
         if self.headers.get("Transfer-Encoding") or self.headers.get("Content-Length", "0") != "0":
             self.close_connection = True
             return self.reply(400, {"error": "Expected an empty request"})
-        if not hmac.compare_digest(self.headers.get("Authorization", "").encode(),
-                                   self.server.authorization):
+        if not self.authorized():
             return self.reply(401, {"error": "Check the pairing code shown on the Mac."})
         try:
             source = self.headers.get("X-Bunny-Hop-Source")
@@ -211,6 +238,12 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, {})
             elif self.path == "/state":
                 self.reply(200, self.server.deck.state(source))
+            elif self.path == "/apps" or self.path.startswith("/apps/"):
+                self.reply(200, self.server.deck.mac_target(self.path, listing=True))
+            elif self.path == "/chats/codex":
+                self.reply(200, {"items": conversations.recent_codex()})
+            elif self.path == "/chats/clipboard":
+                self.reply(200, conversations.chat_target(run("pbpaste")))
             elif self.path == "/tabs":
                 self.reply(200, self.server.deck.discover_tabs())
             else:
@@ -244,3 +277,4 @@ if __name__ == "__main__":
             pass
         finally:
             server.deck.focus.close()
+            server.deck.mac_apps.close()

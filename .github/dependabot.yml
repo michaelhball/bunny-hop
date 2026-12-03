@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: gradle
-    directory: /
+    directory: /android
     schedule:
       interval: daily
   - package-ecosystem: github-actions

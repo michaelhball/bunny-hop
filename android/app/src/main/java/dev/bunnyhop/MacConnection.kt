@@ -1,0 +1,125 @@
+package dev.bunnyhop
+
+import android.content.SharedPreferences
+import java.net.URI
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.cert.CertificateException
+import java.security.cert.X509Certificate
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
+import javax.net.ssl.X509TrustManager
+
+class MacError(message: String) : IOException(message)
+
+data class Pairing(val host: String, val port: Int, val fingerprint: String, val invite: String) {
+    companion object {
+        fun parse(input: String): Pairing {
+            val uri = URI(input.trim())
+            require(uri.scheme == "bunnyhop" && uri.rawAuthority == "pair" && uri.path.isNullOrEmpty() && uri.fragment == null)
+            val fields = uri.rawQuery.orEmpty().split('&').map { it.split('=', limit = 2) }
+            require(fields.size == 4 && fields.all { it.size == 2 } && fields.map { it[0] }.toSet().size == 4)
+            val args = fields.associate { it[0] to it[1] }
+            val host = args["host"].orEmpty()
+            val parts = host.split('.')
+            require(parts.size == 4 && parts.all { it.matches(Regex("[0-9]{1,3}")) && it.toInt() in 0..255 })
+            val port = args["port"]?.toIntOrNull()
+            require(port in 1..65535)
+            val fp = args["fp"].orEmpty()
+            val invite = args["invite"].orEmpty()
+            require(fp.matches(Regex("[a-f0-9]{64}")) && invite.matches(Regex("[A-Za-z0-9_-]{43}")))
+            return Pairing(host, port!!, fp, invite)
+        }
+    }
+}
+
+class MacConnection(private val url: String, private val token: String, fingerprint: String = "") {
+    private val sockets = if (fingerprint.isEmpty()) null else {
+        val expected = fingerprint.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        val trust = object : X509TrustManager {
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            override fun checkClientTrusted(chain: Array<X509Certificate>, auth: String) =
+                throw CertificateException("Client certificates unsupported")
+            override fun checkServerTrusted(chain: Array<X509Certificate>, auth: String) {
+                val cert = chain.firstOrNull() ?: throw CertificateException("Missing Mac certificate")
+                cert.checkValidity()
+                if (!MessageDigest.isEqual(expected, MessageDigest.getInstance("SHA-256").digest(cert.encoded)))
+                    throw CertificateException("Mac identity changed. Scan a new pairing code.")
+            }
+        }
+        SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory
+    }
+
+    fun request(path: String, post: Boolean = false, source: String = ""): JSONObject {
+        val conn = URL(url + path).openConnection() as HttpURLConnection
+        try {
+            if (conn is HttpsURLConnection) {
+                conn.sslSocketFactory = requireNotNull(sockets)
+                // TLS authenticates the exact leaf certificate from the locally scanned QR.
+                conn.setHostnameVerifier { host, _ -> host == conn.url.host }
+            }
+            conn.connectTimeout = 3000
+            conn.readTimeout = 8000
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("Authorization", (if (path == "/pair") "Pair " else "Bearer ") + token)
+            if (source.isNotEmpty()) conn.setRequestProperty("X-Bunny-Hop-Source", source)
+            if (post) {
+                conn.requestMethod = "POST"
+                conn.doOutput = true
+                conn.setFixedLengthStreamingMode(0)
+                conn.outputStream.close()
+            }
+            val status = conn.responseCode
+            val stream = if (status == 200) conn.inputStream else conn.errorStream
+            val result = stream?.bufferedReader()?.use { JSONObject(it.readText()) }
+                ?: throw MacError("Mac returned HTTP $status")
+            if (status != 200) throw MacError(result.optString("error", "Mac returned HTTP $status"))
+            return result
+        } catch (e: Exception) { conn.disconnect(); throw e }
+    }
+
+    companion object {
+        private const val ALIAS = "bunny-hop-mac"
+        private fun key(): SecretKey {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+            val generator = KeyGenerator.getInstance("AES", "AndroidKeyStore")
+            generator.init(KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            return generator.generateKey()
+        }
+        fun pair(p: Pairing, prefs: SharedPreferences): MacConnection {
+            val url = "https://${p.host}:${p.port}"
+            val token = MacConnection(url, p.invite, p.fingerprint).request("/pair", true).getString("token")
+            require(token.matches(Regex("[A-Za-z0-9_-]{43}")))
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+            val data = JSONObject().put("url", url).put("token", token).put("fp", p.fingerprint).toString()
+            val encrypted = Base64.encodeToString(cipher.iv + cipher.doFinal(data.toByteArray()), Base64.NO_WRAP)
+            check(prefs.edit().putString("pairedMac", encrypted).remove("code").commit())
+            return MacConnection(url, token, p.fingerprint)
+        }
+        fun restore(prefs: SharedPreferences): MacConnection? {
+            val encrypted = prefs.getString("pairedMac", null)
+            if (encrypted == null) return prefs.getString("code", null)?.takeIf { it.isNotBlank() }
+                ?.let { MacConnection("http://127.0.0.1:47831", it) }
+            return runCatching {
+                val bytes = Base64.decode(encrypted, Base64.NO_WRAP)
+                val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+                cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
+                val data = JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size))))
+                MacConnection(data.getString("url"), data.getString("token"), data.getString("fp"))
+            }.getOrNull()
+        }
+    }
+}
