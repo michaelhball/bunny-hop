@@ -27,10 +27,12 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Open scanner on Android
+      - name: Verify the Android scanner and encrypted USB pairing
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: 35
           arch: x86_64
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back emulated
-          script: python3 android/tests/scanner_smoke.py android/app/build/outputs/apk/debug/app-debug.apk
+          script: |
+            python3 android/tests/scanner_smoke.py android/app/build/outputs/apk/debug/app-debug.apk
+            python3 -m android.tests.usb_smoke
