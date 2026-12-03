@@ -63,13 +63,13 @@ class BridgeTest(unittest.TestCase):
             {"id": "b", "tty": "/dev/b", "name": "ssh", "location": "Window 2 · Tab 2"},
             {"id": "c", "tty": "/dev/c", "name": "notes", "location": "Window 3 · Tab 1"},
         ]
-        run.side_effect = [json.dumps(rows), f"/dev/b\t$2:@2\t2/2\t{names[1]}\n/dev/a\t$1:@1\t1/1\t{names[0]}"]
+        run.side_effect = [json.dumps(rows), f"/dev/b\t$2:@2\t2/2\t41-100\t{names[1]}\n/dev/a\t$1:@1\t1/1\t41-100\t{names[0]}"]
         status, response = self.send("GET", "/tabs")
         self.assertEqual(status, 200)
         expected = [{"id": row["id"], "name": row["name"], "location": row["location"], "tmux": i < 2}
                     for i, row in enumerate(rows)]
-        for item, name in zip(expected, names):
-            item["sessionName"] = name
+        for i, name in enumerate(names):
+            expected[i].update(sessionName=name, sessionKey=f"41-100/${i + 1}")
         self.assertEqual(response["tabs"], expected)
         self.assertEqual(run.call_count, 2)
         run.assert_called_with("tmux", "list-clients", "-F", bridge.CLIENT_FORMAT + "\t#{client_session}")
@@ -80,9 +80,9 @@ class BridgeTest(unittest.TestCase):
         headers = {"Content-Type": "application/json"}
         with patch.object(self.server.deck, "rename_window", return_value="資料 · bunny 🐇") as rename:
             self.assertEqual(self.send("POST", route, body=data, headers=headers), (200, {"name": "資料 · bunny 🐇"}))
-            rename.assert_called_once_with("$1:@2", "資料 · bunny 🐇", None)
+            rename.assert_called_once_with("$1:@2", "資料 · bunny 🐇", None, session=None)
             self.assertEqual(self.send("POST", "/tmux/41-100/$1:@2/rename", body=data, headers=headers)[0], 200)
-            rename.assert_called_with("$1:@2", "資料 · bunny 🐇", None, "41-100")
+            rename.assert_called_with("$1:@2", "資料 · bunny 🐇", None, "41-100", None)
             rename.reset_mock()
             self.assertEqual(self.send("POST", route, "wrong", body=data, headers=headers)[0], 401)
             for path, body in [(route, b"{}"), (route, b"[]"), (route, b"x" * 2049), ("/mic", data)]:
@@ -122,6 +122,39 @@ class BridgeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "server restarted"):
             self.server.deck.action("/tmux/41-100/$1:@1")
         self.assertEqual(run.call_count, 1)
+
+    @patch.object(bridge, "run")
+    def test_scoped_pages_share_one_attached_pin_snapshot(self, run):
+        run.return_value = ("client\t/dev/a\t$1:@1\t11/1\t41-100\nclient\t/dev/b\t$2:@2\t22/2\t41-100\n"
+                            "window\t$1:@1\tWork\t0\tSame\tsh\t41-100\t%1=/dev/p1\n"
+                            "window\t$2:@2\tHome\t0\tSame\tsh\t41-100\t%2=/dev/p2\n"
+                            "window\t$3:@3\tDetached\t0\tOther\tsh\t41-100\t%3=/dev/p3")
+        deck = self.server.deck
+        deck.tabs = {"old": {"tty": "/dev/b", "client": "22/2"}}
+        with patch.object(deck.claude, "snapshot", return_value={("41-100","%2"): "busy"}) as snapshot:
+            for key, target in [("41-100/$1", "$1:@1"), ("41-100/$2", "$2:@2"), ("auto", None), ("99-999/$1", None)]:
+                status = deck.state("old" if key != "auto" else None, key)
+                self.assertEqual([w["target"] for w in status["windows"]], [target] if target else [])
+                self.assertEqual(status.get("sessionKey"), key if target else None)
+                self.assertEqual(bool(status.get("needsTmuxClient")), target is None)
+                self.assertEqual(status["pinWindows"], [{"pinRoute": "/tmux/41-100/$1:@1", "name": "Same"},
+                                 {"pinRoute": "/tmux/41-100/$2:@2", "name": "Same", "claudeStatus": "busy"}])
+            self.assertEqual((run.call_count, snapshot.call_count), (4, 4))
+
+    def test_ambiguous_clients_require_a_matching_tab_and_actions_reject_another_session(self):
+        deck = self.server.deck
+        clients = {t: bridge.TmuxClient("$1:@1", t + "/1", "41-100") for t in ("a", "b")}
+        deck.tabs = {"second": {"tty": "b", "client": "b/1"}}
+        self.assertEqual(deck.session_client(clients, "41-100/$1", "second"), "b")
+        for source in (None, "closed"):
+            with self.assertRaises(bridge.ChooseTmuxClient):
+                deck.session_client(clients, "41-100/$1", source)
+        with patch.object(bridge,"run") as run:
+            for key in ["41-100/$2","42-100/$1","auto"]:
+                with self.assertRaisesRegex(ValueError,"requested tmux session"):
+                    deck.action("/tmux/41-100/$1:@1", session=key)
+            self.assertEqual(self.send("GET","/state",headers={"X-Bunny-Hop-Session":"not a key"})[0],400)
+            run.assert_not_called()
 
     @patch.object(bridge, "run")
     def test_reused_tty_cannot_switch_an_unrelated_client(self, run):

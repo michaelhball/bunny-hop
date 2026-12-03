@@ -72,7 +72,7 @@ class Devices:
                 return None
             self.invite = ""
             token = secrets.token_urlsafe(32)
-            self.save({hashlib.sha256(token.encode()).hexdigest(): model or "Android phone"})
+            self.save({hashlib.sha256(token.encode()).hexdigest(): model or "Phone"})
             self.last_contact = time.monotonic()
             return token
 

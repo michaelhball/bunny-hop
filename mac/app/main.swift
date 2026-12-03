@@ -133,7 +133,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
     }
 
     private func updateConnection() {
-        connection.title = phone.isEmpty ? "Pair Android phone…" : "Disconnect…"
+        connection.title = phone.isEmpty ? "Pair phone…" : "Disconnect…"
         connection.action = phone.isEmpty ? #selector(pair) : #selector(disconnect)
     }
 

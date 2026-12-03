@@ -71,6 +71,17 @@ class TmuxIntegrationTest(unittest.TestCase):
                     tmux("rename-session", "-t", first.partition(":")[0], session)
                     renamed = deck.clients(include_session_name=True)[tty]
                     self.assertEqual((renamed.session_name, renamed.identity), (session, original.identity))
+                    scoped = deck.state(session="auto")
+                    key = scoped["sessionKey"]
+                    self.assertEqual(key, renamed.session_key)
+                    route = scoped["windows"][0]["pinRoute"]
+                    deck.action(route, session=key)
+                    new_name = """QA 'home' "$PATH" #{session_name} 🐇;"""
+                    self.assertEqual(deck.rename_window(first, new_name, session=key), new_name)
+                    for server, ident in [("0-0/" + renamed.session_id, renamed.identity), (key, "0/0")]:
+                        with self.assertRaisesRegex(ValueError, "changed"):
+                            deck.change_session_window(first, server, ident, "wrong window")
+                    self.assertEqual(deck.state(session=key)["pinWindows"][0]["name"], new_name)
             finally:
                 tmux("kill-server")
                 os.close(master)
