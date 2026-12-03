@@ -1,0 +1,545 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f8f6f1">
+  <title>bunny hop · Icon concepts</title>
+  <style>
+    :root {
+      --paper: #f8f6f1;
+      --card: #fffdfa;
+      --ink: #29241f;
+      --muted: #605c54;
+      --rule: #d7d2c8;
+      --accent: #a13322;
+      --serif: "STIX Two Text", "PT Serif", Georgia, serif;
+      --sans: Inter, "DM Sans", -apple-system, BlinkMacSystemFont, Roboto, Arial, sans-serif;
+      color: var(--ink);
+      background: var(--paper);
+      font: 15px/1.5 var(--sans);
+    }
+    * { box-sizing: border-box }
+    [hidden] { display: none !important }
+    body { margin: 0 }
+    button, select, textarea { font: inherit; color: inherit }
+    button, select, summary { cursor: pointer }
+    button { background: none; border: 0 }
+    button:focus-visible, select:focus-visible, summary:focus-visible, textarea:focus-visible,
+    a:focus-visible { outline: 3px solid #006d8a; outline-offset: 3px }
+    button:disabled { cursor: default }
+    svg { display: block }
+    .symbols { position: absolute; width: 0; height: 0; overflow: hidden }
+    .wrap { width: min(1392px, calc(100% - clamp(40px, 8vw, 128px))); margin-inline: auto }
+    .mast { border-bottom: 1px solid var(--rule) }
+    .mast .wrap, .wordmark, .hero, .reference-icons, .controls, .filters, .mask-control,
+    .primary, .secondary, .title-row, .proof-label, .menu-strip, footer .wrap {
+      display: flex; align-items: center;
+    }
+    .mast .wrap { min-height: 67px; justify-content: space-between; gap: 12px }
+    .wordmark { gap: 9px; font-size: 19px; font-weight: 720; letter-spacing: -.055em }
+    .wordmark svg { width: 27px; height: 31px }
+    .primary, .secondary {
+      min-height: 42px; gap: 8px; justify-content: center; padding: 8px 15px;
+      border: 1px solid transparent; border-radius: 8px; font-weight: 600; font-size: 13px;
+    }
+    .primary { color: #fffaf3; background: var(--ink) }
+    .primary:hover { background: #4a3b32 }
+    .secondary { background: var(--card); border-color: var(--rule) }
+    .secondary:hover { border-color: #9e9387; background: #f5f0e9 }
+    .ui-icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor;
+      stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round }
+    .hero { justify-content: space-between; gap: 32px; padding-block: clamp(32px, 4.8vw, 72px) }
+    .hero-intro { max-width: 700px }
+    h1, h2, h3, figure, p { margin: 0 }
+    h1, .concept-name, dialog h2, .empty h2 { font-family: var(--serif); font-weight: 500 }
+    h1 { font-size: clamp(40px, 5.4vw, 84px); line-height: 1; letter-spacing: -.055em }
+    h1 em { font-weight: 400; color: var(--accent) }
+    .hero-intro p { margin-top: 15px; max-width: 49ch; font-size: 15px; color: var(--muted) }
+    .family { flex: none; border-left: 1px solid var(--rule); padding: 5px 0 5px clamp(20px, 3.3vw, 54px) }
+    .family figcaption, .proof-label, .sample figcaption, .menu-proof figcaption, .eyebrow {
+      color: var(--muted); font-weight: 650; font-size: 11px; letter-spacing: .045em;
+    }
+    .family figcaption { margin-bottom: 12px }
+    .reference-icons { gap: clamp(12px, 1.5vw, 25px) }
+    .reference { display: grid; justify-items: center; gap: 5px; font-size: 11px; color: var(--muted) }
+    .reference img { width: 45px; height: 45px; border-radius: 23% }
+    .controls {
+      justify-content: space-between; gap: 16px; border-top: 1px solid var(--rule);
+      border-bottom: 1px solid var(--rule); padding: 9px 0; margin-bottom: 23px;
+    }
+    .filters { gap: 5px }
+    .filter { border-radius: 6px; padding: 7px 12px; min-height: 38px; font-size: 13px; font-weight: 600 }
+    .filter[aria-pressed=true] { background: #e8e4da }
+    .filter:not([aria-pressed=true]):hover { background: #efebe3 }
+    .count { margin-left: 3px; font-variant-numeric: tabular-nums; color: var(--muted); font-weight: 500 }
+    .mask-control { gap: 8px; font-size: 12px; color: var(--muted) }
+    select { appearance: auto; min-height: 36px; border: 1px solid var(--rule); border-radius: 6px;
+      background-color: var(--card); font-size: 12px; padding: 4px 7px; color: var(--ink) }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 23px 20px; align-items: start }
+    .card { min-width: 0; overflow: hidden; border: 1px solid var(--rule); border-radius: 13px; background: var(--card) }
+    .stage {
+      display: grid; grid-template-columns: repeat(2, 1fr); align-items: center;
+      padding: 24px clamp(16px, 2.3vw, 36px) 13px; gap: 8px;
+      background-color: var(--stage);
+      background-image: radial-gradient(rgba(46, 37, 39, .13) .6px, transparent .85px);
+      background-size: 8px 8px; border-bottom: 1px solid rgba(42, 30, 35, .08);
+    }
+    .sample { display: grid; justify-items: center; gap: 12px; min-width: 0 }
+    .sample figcaption { color: #4e4943; font-size: 10px; letter-spacing: .06em }
+    .app-icon {
+      display: block; position: relative; width: clamp(80px, 7.5vw, 106px); aspect-ratio: 1;
+      overflow: hidden; background: linear-gradient(145deg, var(--top), var(--bottom));
+    }
+    .app-icon > svg { width: 100%; height: 100% }
+    .mac-icon {
+      border-radius: 23%; background: radial-gradient(ellipse at 29% -40%, #ffffff3b, transparent 66%),
+        linear-gradient(145deg, var(--top), var(--bottom));
+      box-shadow: inset 0 0 0 1px #0000000e, inset 0 1px 0 #ffffff60,
+        0 3px 4px -2px #20202736, 0 9px 15px -9px #20202755;
+    }
+    .android-icon { border-radius: 50%; box-shadow: inset 0 0 0 1px #0000000d, 0 3px 6px -4px #2020275c }
+    .android-icon > svg { transform: scale(.91) }
+    [data-mask="rounded"] .android-icon { border-radius: 31% }
+    [data-mask="teardrop"] .android-icon { border-radius: 50% 50% 12% 50% }
+    .small-proofs { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 8px clamp(12px, 1.3vw, 22px); border-bottom: 1px solid var(--rule); background: #f9f7f2 }
+    .spotlight, .menu-proof { display: flex; align-items: center; gap: 7px; margin: 0 }
+    .proof-label, .menu-proof figcaption { font-size: 10px; letter-spacing: .02em; white-space: nowrap }
+    .spotlight .app-icon { width: 23px; border-radius: 23%; box-shadow: inset 0 0 0 1px #0000000d }
+    .menu-strip { height: 26px; border-radius: 5px; overflow: hidden; border: 1px solid #aca9a3 }
+    .menu-strip > span { display: grid; place-items: center; width: 31px; height: 100% }
+    .menu-light { background: #e6e5e9; color: #28272b }
+    .menu-dark { background: #35343b; color: #fcfbff }
+    .menu-mark { width: 18px; height: 18px }
+    .card-body { padding: 14px 17px 0 }
+    .title-row { justify-content: space-between; gap: 8px }
+    .concept-name { font-size: 29px; line-height: 1.2; letter-spacing: -.035em }
+    .star { display: grid; place-items: center; width: 42px; height: 42px; flex: none;
+      border-radius: 50%; color: #686258; margin-block: -4px -3px }
+    .star:hover { background: #f2ece4 }
+    .star[aria-pressed=true] { color: var(--accent); background: #f7e6db }
+    .star[aria-pressed=true] .ui-icon { fill: currentColor }
+    .card-body > p { font-size: 13px; line-height: 1.5; color: var(--muted); min-height: 3em; margin: 4px 0 12px }
+    .notes { border-top: 1px solid #e8e4dc }
+    summary { display: flex; align-items: center; gap: 7px; list-style: none; min-height: 42px; color: #554c45;
+      font-weight: 600; font-size: 12px; width: 100% }
+    summary::-webkit-details-marker { display: none }
+    summary .ui-icon { width: 15px; height: 15px }
+    .palette { margin-left: auto; font-size: 11px; font-weight: 450; color: var(--muted); text-align: right }
+    .notes[open] summary { color: var(--accent) }
+    textarea { display: block; width: 100%; background: #fffdf9; border: 1px solid #b9b1a6; border-radius: 6px;
+      padding: 9px 10px; font-size: 14px; line-height: 1.5; resize: vertical }
+    .notes textarea { margin-bottom: 14px; min-height: 75px }
+    .empty { padding: 46px 24px; text-align: center; border: 1px dashed #b6aea2; border-radius: 10px }
+    .empty h2 { font-size: 30px }
+    .empty p { margin: 6px 0 14px; color: var(--muted) }
+    .empty button { margin: auto }
+    footer { margin-top: 38px; border-top: 1px solid var(--rule) }
+    footer .wrap { justify-content: space-between; gap: 15px; min-height: 78px; color: var(--muted); font-size: 12px }
+    dialog { max-width: min(500px, calc(100% - 24px)); width: 100%; max-height: 88vh; overflow-y: auto;
+      padding: 25px; border: 1px solid var(--rule); border-radius: 15px; background: var(--card); color: var(--ink);
+      box-shadow: 0 22px 80px #23190940 }
+    dialog::backdrop { background: #1d171372 }
+    dialog h2, .empty h2 { letter-spacing: -.035em }
+    dialog h2 { font-size: 34px }
+    .close { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; flex: none }
+    .close:hover { background: #eee9e2 }
+    .summary, .store-info { color: var(--muted); font-size: 13px; margin: 8px 0 18px }
+    .dialog-label { display: block; font-size: 13px; font-weight: 650; margin-bottom: 5px }
+    dialog textarea { min-height: 108px }
+    .dialog-actions { margin-top: 18px; display: flex; gap: 8px; flex-wrap: wrap }
+    #export-status { margin-top: 9px; font-size: 13px; color: #59473a }
+    #export-status:empty { display: none }
+    #copy-fallback { margin-top: 10px }
+    .store-info { margin: 10px 0 0; font-size: 12px }
+    .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap; border: 0 }
+    @media (max-width: 1030px) {
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+      .app-icon { width: 100px }
+    }
+    @media (max-width: 730px) {
+      .hero { align-items: flex-start; flex-direction: column; gap: 20px }
+      .family { border: 0; padding: 0; display: flex; gap: 15px; align-items: center }
+      .family figcaption { margin: 0; max-width: 59px; line-height: 1.3 }
+      .reference { display: flex; gap: 5px }
+      .reference img { width: 27px; height: 27px }
+      .reference-icons { gap: 10px }
+      .stage { padding: 19px 9px 12px }
+      .app-icon { width: 80px }
+      .small-proofs { padding-inline: 8px; gap: 5px }
+      .spotlight, .menu-proof { gap: 4px }
+    }
+    @media (max-width: 575px) {
+      .wrap { width: calc(100% - 32px) }
+      .mast .wrap { min-height: 57px }
+      .hero { padding-block: 26px 20px }
+      h1 { font-size: clamp(37px, 9.3vw, 53px) }
+      .hero-intro p { margin-top: 10px; font-size: 14px }
+      .reference { display: grid; gap: 2px; font-size: 10px }
+      .reference-icons { gap: 15px }
+      .controls { gap: 6px; flex-wrap: wrap; margin-bottom: 16px }
+      .filter { padding-inline: 8px }
+      .mask-control { gap: 4px }
+      .grid { grid-template-columns: 1fr; gap: 16px }
+      .stage { padding: 22px 25px 12px }
+      .app-icon { width: min(25vw, 110px) }
+      .small-proofs { padding-inline: 16px }
+      .spotlight, .menu-proof { gap: 7px }
+      .card-body > p { min-height: 0 }
+      footer .wrap { flex-wrap: wrap; padding-block: 14px }
+    }
+  </style>
+</head>
+<body>
+  <svg class="symbols" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <path id="ear-l" d="M205.43 253.03C147.93 198.18 93.13 92.12 146.98 69.26C200.83 46.41 239.06 159.5 238.57 238.97Z"/>
+      <path id="ear-r" d="M273.43 238.97C272.94 159.5 311.17 46.41 365.02 69.26C418.87 92.12 364.07 198.18 306.57 253.03Z"/>
+      <g id="family-ears">
+        <g fill="var(--face)"><use href="#ear-l"/><use href="#ear-r"/></g>
+        <g fill="var(--detail)">
+          <path d="M202.46 199.97C194.73 203.26 168.97 172.25 153.88 136.71C145.3 116.5 146.59 96.59 156.75 92.28C166.91 87.96 182.12 100.87 190.7 121.08C205.79 156.62 210.2 196.69 202.46 199.97Z"/>
+          <path d="M309.54 199.97C301.8 196.69 306.21 156.62 321.3 121.08C329.88 100.87 345.09 87.96 355.25 92.28C365.41 96.59 366.7 116.5 358.12 136.71C343.03 172.25 317.27 203.26 309.54 199.97Z"/>
+        </g>
+      </g>
+      <g id="tiny-ears" fill="currentColor">
+        <path d="M9.2 10.1C6.5 7.9 4.4 3.3 6.3 2.3C8.6 1.1 11.1 6.1 10.8 9.6ZM14.8 10.1C17.5 7.9 19.6 3.3 17.7 2.3C15.4 1.1 12.9 6.1 13.2 9.6Z"/>
+      </g>
+      <symbol id="window" viewBox="0 0 128 128">
+        <g fill="none" stroke="var(--detail)" stroke-width="7">
+          <rect x="22" y="58" width="57" height="41" rx="7"/>
+        </g>
+        <g transform="translate(73 56) scale(.195) translate(-256 -249)"><use href="#family-ears"/></g>
+        <rect x="43" y="49" width="60" height="43" rx="8" fill="var(--face)"/>
+        <path d="M52 62h42v18a3 3 0 0 1-3 3H55a3 3 0 0 1-3-3Z" fill="var(--cut)"/>
+      </symbol>
+      <symbol id="window-mini" viewBox="0 0 24 24">
+        <use href="#tiny-ears" transform="translate(4 -1) scale(.88)"/>
+        <path d="M2.8 11.5v7.9c0 1 .8 1.8 1.8 1.8h11.3" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"/>
+        <path fill="currentColor" fill-rule="evenodd" d="M7.8 8.1h12a2 2 0 0 1 2 2v6.8a2 2 0 0 1-2 2h-12a2 2 0 0 1-2-2v-6.8a2 2 0 0 1 2-2Zm.3 3.5v4.9h11.4v-4.9Z"/>
+      </symbol>
+      <symbol id="key" viewBox="0 0 128 128">
+        <g transform="translate(64 59) scale(.215) translate(-256 -249)"><use href="#family-ears"/></g>
+        <path d="M34 59q1-6 9-6h42q8 0 9 6l9 23v9q0 8-9 8H34q-9 0-9-8v-9Z" fill="var(--detail)"/>
+        <path d="M34 57q1-6 9-6h42q8 0 9 6l7 23q2 7-7 7H34q-9 0-7-7Z" fill="var(--face)"/>
+        <path d="M78 62v7q0 4-4 4H52m7-7-7 7 7 7" fill="none" stroke="var(--cut)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="key-mini" viewBox="0 0 24 24">
+        <use href="#tiny-ears"/>
+        <path fill="currentColor" fill-rule="evenodd" d="M6.7 9h10.6q1.5 0 1.9 1.6l1.7 6.2q.3 1-.7 1H3.9q-1 0-.7-1l1.6-6.2Q5.2 9 6.7 9Zm9.7 2.1h-1.8v1.7h-3l1-1L11.4 11l-2.8 2.7 2.8 2.6 1.2-1.1-1.1-1h4.1q.8 0 .8-.9Z"/>
+        <path d="M4.6 20h14.8" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="2"/>
+      </symbol>
+      <symbol id="spring" viewBox="0 0 128 128">
+        <g transform="translate(67 58) rotate(9) scale(.22) translate(-256 -249)"><use href="#family-ears"/></g>
+        <path d="M38 52l46 5q9 1 8 6-.6 4-8 6l-42 6q-8 1-8 5t8 5l38 1q7 .3 7 4t-7 6l-29 5"
+              fill="none" stroke="var(--face)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="spring-mini" viewBox="0 0 24 24">
+        <use href="#tiny-ears" transform="rotate(8 12 10)"/>
+        <path d="m5.4 9.7 12.1 1.1q2.2.3 2.1 1.5-.1 1.1-2.5 1.5L6 15.6q-2 .4-2 1.4 0 1 2.4 1l10.2.2q2.1 0 2.1 1.1t-2.3 1.6l-5.7.9"
+              fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      </symbol>
+      <symbol id="skip" viewBox="0 0 128 128">
+        <g transform="translate(51 60) rotate(-13) scale(.202) translate(-256 -249)"><use href="#family-ears"/></g>
+        <path d="M28 52q0-6 6-3l29 18q6 4 0 8L35 95q-7 4-7-3Z" fill="var(--face)"/>
+        <path d="M66 51q0-6 6-3l29 18q6 4 0 8L73 94q-7 4-7-3Z" fill="var(--detail)"/>
+      </symbol>
+      <symbol id="skip-mini" viewBox="0 0 24 24">
+        <use href="#tiny-ears" transform="translate(-.6 .1) rotate(-15 10 10) scale(.86)"/>
+        <path fill="currentColor" d="M3.3 9.3q0-1.2 1.1-.6l7.2 4.7q1 .6 0 1.3l-7.2 5q-1.1.8-1.1-.5Zm9.1 0q0-1.2 1.1-.6l7.2 4.7q1 .6 0 1.3l-7.2 5q-1.1.8-1.1-.5Z"/>
+      </symbol>
+      <symbol id="bound" viewBox="0 0 128 128">
+        <g transform="translate(77 53) rotate(-34) scale(.19) translate(-256 -249)"><use href="#family-ears"/></g>
+        <circle cx="27" cy="68" r="6" fill="var(--face)"/>
+        <path d="M26 78c-3-9 6-19 17-20 11-2 20 4 27-2 5-9 13-13 21-9 6 2 9 7 11 11l5 4q-1 6-9 7-6 2-14-1-2 5-7 9l16-1q6 0 8 4 1 4-5 5l-23 4q-8 1-13-5-10 9-24 5l-13 8q-8 3-8-2 1-5 10-13Z" fill="var(--face)"/>
+        <circle cx="94" cy="56.5" r="2.4" fill="var(--cut)"/>
+      </symbol>
+      <symbol id="bound-mini" viewBox="0 0 24 24">
+        <path fill="currentColor" d="M13.7 9.6c-2.8-1.2-6.5-4.2-5.4-5.6 1.4-1.7 5.1 1.3 6.4 4.1-1.2-2.6-1.7-5 .1-5.2 1.8-.2 2.5 3.6 2.2 5.3 2.4-.2 3.4 1.1 4 2.2l1.4 1.1c.3 1.5-1.7 2.1-3.4 1.5l-1.6 2.2 3.2-.2q1.6 0 1.7 1.1t-1.7 1.3l-4.3.8q-1.5.2-2.6-1.1-2.2 1.7-5.3 1.1l-3.6 2q-1.5.4-1.4-.6t1.7-2.5c-1.5-2.7.9-5.1 3.9-5.7 2.4-.5 3.7.4 4.7-.7Z"/>
+        <circle cx="4.3" cy="13.7" r="1.55" fill="currentColor"/>
+      </symbol>
+      <symbol id="burrow" viewBox="0 0 128 128">
+        <g transform="translate(64 55) scale(.205) translate(-256 -249)"><use href="#family-ears"/></g>
+        <path d="M32 96V71a32 32 0 0 1 64 0v25H84V71a20 20 0 1 0-40 0v25Z" fill="var(--face)"/>
+        <path d="M49 68q0-9 5-14l18 11v27l-23 8Z" fill="var(--detail)"/>
+        <circle cx="65.5" cy="78" r="2" fill="var(--cut)"/>
+      </symbol>
+      <symbol id="burrow-mini" viewBox="0 0 24 24">
+        <use href="#tiny-ears" transform="translate(.6 -.5) scale(.95)"/>
+        <path d="M3.6 20v-6a8.4 8.4 0 0 1 16.8 0v6h-2.8v-6a5.6 5.6 0 0 0-11.2 0v6Z" fill="currentColor"/>
+        <path d="M8.2 13.7q0-1.7 1-2.8l4.8 2.4v5.6l-5.8 2.4Z" fill="currentColor"/>
+      </symbol>
+      <symbol id="grid" viewBox="0 0 128 128">
+        <g fill="var(--face)">
+          <rect x="29" y="49" width="29" height="24" rx="6"/><rect x="29" y="79" width="29" height="24" rx="6"/>
+          <rect x="65" y="79" width="29" height="24" rx="6"/>
+        </g>
+        <g transform="translate(81 48) rotate(8) scale(.15) translate(-256 -249)"><use href="#family-ears"/></g>
+        <rect x="65" y="43" width="33" height="27" rx="6" fill="var(--detail)" transform="rotate(8 81 56)"/>
+      </symbol>
+      <symbol id="grid-mini" viewBox="0 0 24 24">
+        <use href="#tiny-ears" transform="translate(7.7 .6) scale(.68)"/>
+        <g fill="currentColor">
+          <rect x="3.1" y="8.8" width="7.5" height="5.6" rx="1.4"/><rect x="3.1" y="16" width="7.5" height="5.6" rx="1.4"/>
+          <rect x="12.4" y="16" width="7.5" height="5.6" rx="1.4"/><rect x="12.9" y="6.8" width="8" height="6.6" rx="1.4" transform="rotate(8 17 10)"/>
+        </g>
+      </symbol>
+      <symbol id="switch" viewBox="0 0 128 128">
+        <g transform="translate(78 61) scale(.208) translate(-256 -249)"><use href="#family-ears"/></g>
+        <rect x="23" y="54" width="82" height="41" rx="20.5" fill="var(--face)"/>
+        <circle cx="82" cy="74.5" r="14.8" fill="var(--detail)"/>
+        <path d="M37 75h11" fill="none" stroke="var(--cut)" stroke-width="4" stroke-linecap="round"/>
+      </symbol>
+      <symbol id="switch-mini" viewBox="0 0 24 24">
+        <use href="#tiny-ears" transform="translate(6 .35) scale(.85)"/>
+        <path fill="currentColor" fill-rule="evenodd" d="M7.2 8.9h9.6a5.9 5.9 0 1 1 0 11.8H7.2a5.9 5.9 0 0 1 0-11.8Zm9.2 2.4a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z"/>
+      </symbol>
+      <symbol id="ui-star" viewBox="0 0 24 24"><path d="m12 2.9 2.8 5.8 6.4.9-4.6 4.5 1.1 6.4L12 17.4l-5.7 3.1 1.1-6.4-4.6-4.5 6.4-.9Z"/></symbol>
+      <symbol id="ui-note" viewBox="0 0 24 24"><path d="M5 5h14v11H9l-4 4Z"/><path d="M8.5 9h7M8.5 12h4.5"/></symbol>
+      <symbol id="ui-review" viewBox="0 0 24 24"><rect x="4" y="3" width="15" height="18" rx="2.5"/><path d="M8 8h7M8 12h7M8 16h4"/></symbol>
+      <symbol id="ui-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    </defs>
+  </svg>
+  <header class="mast">
+    <div class="wrap">
+      <div class="wordmark">
+        <svg viewBox="100 44 312 250" aria-hidden="true" style="color:#332822"><g fill="currentColor"><use href="#ear-l"/><use href="#ear-r"/></g><path d="M186 263q69-38 139 0" fill="none" stroke="currentColor" stroke-width="23" stroke-linecap="round"/></svg>
+        bunny hop
+      </div>
+      <button class="primary review-open" type="button"><svg aria-hidden="true" class="ui-icon"><use href="#ui-review"/></svg>Review feedback</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="page-title">
+      <div class="hero-intro">
+        <h1 id="page-title">Icons for <em>bunny hop</em></h1>
+        <p>Star the shapes you like and leave notes on colours or details to carry into the next round.</p>
+      </div>
+      <figure class="family">
+        <figcaption>Family references</figcaption>
+        <div class="reference-icons">
+          <span class="reference"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIj4KPCEtLSBXcml0dGVuIGJ5IHRvb2xzL21ha2VfaWNvbi5weS4gLS0+CjxkZWZzPjxsaW5lYXJHcmFkaWVudCBpZD0iYmciIHgyPSIxIiB5Mj0iMSI+PHN0b3Agb2Zmc2V0PSIwIiBzdG9wLWNvbG9yPSIjMzM0MTU1Ii8+PHN0b3Agb2Zmc2V0PSIxIiBzdG9wLWNvbG9yPSIjMEYxNzJBIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+CjxyZWN0IHdpZHRoPSI1MTIiIGhlaWdodD0iNTEyIiBmaWxsPSJ1cmwoI2JnKSIvPgo8ZyB0cmFuc2Zvcm09InRyYW5zbGF0ZSgyNTYgMjU2KSBzY2FsZSgwLjk4NzgwNSkgdHJhbnNsYXRlKC0yNTYgLTI1NykiPjxwYXRoIGQ9Ik0yMDUuNDMsMjUzLjAzIEMxNDcuOTMsMTk4LjE4IDkzLjEzLDkyLjEyIDE0Ni45OCw2OS4yNiBDMjAwLjgzLDQ2LjQxIDIzOS4wNiwxNTkuNSAyMzguNTcsMjM4Ljk3IFoiIGZpbGw9IiNGRkZGRkYiLz48cGF0aCBkPSJNMjczLjQzLDIzOC45NyBDMjcyLjk0LDE1OS41IDMxMS4xNyw0Ni40MSAzNjUuMDIsNjkuMjYgQzQxOC44Nyw5Mi4xMiAzNjQuMDcsMTk4LjE4IDMwNi41NywyNTMuMDMgWiIgZmlsbD0iI0ZGRkZGRiIvPjxwYXRoIGQ9Ik0yMDIuNDYsMTk5Ljk3IEMxOTQuNzMsMjAzLjI2IDE2OC45NywxNzIuMjUgMTUzLjg4LDEzNi43MSBDMTQ1LjMsMTE2LjUgMTQ2LjU5LDk2LjU5IDE1Ni43NSw5Mi4yOCBDMTY2LjkxLDg3Ljk2IDE4Mi4xMiwxMDAuODcgMTkwLjcsMTIxLjA4IEMyMDUuNzksMTU2LjYyIDIxMC4yLDE5Ni42OSAyMDIuNDYsMTk5Ljk3IFoiIGZpbGw9IiM2RUU3QjciLz48cGF0aCBkPSJNMzA5LjU0LDE5OS45NyBDMzAxLjgsMTk2LjY5IDMwNi4yMSwxNTYuNjIgMzIxLjMsMTIxLjA4IEMzMjkuODgsMTAwLjg3IDM0NS4wOSw4Ny45NiAzNTUuMjUsOTIuMjggQzM2NS40MSw5Ni41OSAzNjYuNywxMTYuNSAzNTguMTIsMTM2LjcxIEMzNDMuMDMsMTcyLjI1IDMxNy4yNywyMDMuMjYgMzA5LjU0LDE5OS45NyBaIiBmaWxsPSIjNkVFN0I3Ii8+PHBhdGggZD0iTTE3MiwyMTQgSDMwOCBMMzYwLDI2NiBWNDQyIEEyMCwyMCAwIDAgMSAzNDAsNDYyIEgxNzIgQTIwLDIwIDAgMCAxIDE1Miw0NDIgVjIzNCBBMjAsMjAgMCAwIDEgMTcyLDIxNCBaIiBmaWxsPSIjRkZGRkZGIi8+PHBhdGggZD0iTTMwOCwyMTQgVjI1NiBRMzA4LDI2NiAzMTgsMjY2IEgzNjAgWiIgZmlsbD0iIzZFRTdCNyIvPjxwYXRoIGQ9Ik0xOTIsMjc2IEgyNjIuNCBBOCw4IDAgMCAxIDI2Mi40LDI5MiBIMTkyIEE4LDggMCAwIDEgMTkyLDI3NiBaIiBmaWxsPSIjMzREMzk5Ii8+PHBhdGggZD0iTTE5MiwzMTQgSDMyMCBBOCw4IDAgMCAxIDMyMCwzMzAgSDE5MiBBOCw4IDAgMCAxIDE5MiwzMTQgWiIgZmlsbD0iIzM0RDM5OSIvPjxwYXRoIGQ9Ik0xOTIsMzkyIEgzMjAgQTgsOCAwIDAgMSAzMjAsNDA4IEgxOTIgQTgsOCAwIDAgMSAxOTIsMzkyIFoiIGZpbGw9IiMzNEQzOTkiLz48cGF0aCBkPSJNMTkyLDQyNiBIMjc5LjY4IEE4LDggMCAwIDEgMjc5LjY4LDQ0MiBIMTkyIEE4LDggMCAwIDEgMTkyLDQyNiBaIiBmaWxsPSIjMzREMzk5Ii8+PHBhdGggZD0iTTEzMywzMzggSDM3OSBBMjMsMjMgMCAwIDEgMzc5LDM4NCBIMTMzIEEyMywyMyAwIDAgMSAxMzMsMzM4IFoiIGZpbGw9IiM2RUU3QjciIG9wYWNpdHk9IjAuMjIiLz48cGF0aCBkPSJNMTI0LDM0NyBIMzg4IEExNCwxNCAwIDAgMSAzODgsMzc1IEgxMjQgQTE0LDE0IDAgMCAxIDEyNCwzNDcgWiIgZmlsbD0iIzZFRTdCNyIgb3BhY2l0eT0iMC40Ii8+PHBhdGggZD0iTTExNi41LDM1NC41IEgzOTUuNSBBNi41LDYuNSAwIDAgMSAzOTUuNSwzNjcuNSBIMTE2LjUgQTYuNSw2LjUgMCAwIDEgMTE2LjUsMzU0LjUgWiIgZmlsbD0iI0ZGRkZGRiIvPjwvZz4KPC9zdmc+Cg==" alt="">bunny scan</span>
+          <span class="reference"><img src="data:image/svg+xml;base64,PHN2ZyB2aWV3Qm94PSIwIDAgNTEyIDUxMiIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJiZyIgeDE9IjAiIHkxPSIwIiB4Mj0iMSIgeTI9IjEiPjxzdG9wIG9mZnNldD0iMCIgc3RvcC1jb2xvcj0iIzFFM0E4QSIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzVCMjFCNiIvPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPgo8cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgZmlsbD0idXJsKCNiZykiLz4KPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoMCA4KSI+PHBhdGggZD0iTTIwNS40MywyNTMuMDMgQzE0Ny45MywxOTguMTggOTMuMTMsOTIuMTIgMTQ2Ljk4LDY5LjI2IEMyMDAuODMsNDYuNDEgMjM5LjA2LDE1OS41IDIzOC41NywyMzguOTcgWiIgZmlsbD0iI0ZGRkZGRiIvPjxwYXRoIGQ9Ik0yNzMuNDMsMjM4Ljk3IEMyNzIuOTQsMTU5LjUgMzExLjE3LDQ2LjQxIDM2NS4wMiw2OS4yNiBDNDE4Ljg3LDkyLjEyIDM2NC4wNywxOTguMTggMzA2LjU3LDI1My4wMyBaIiBmaWxsPSIjRkZGRkZGIi8+PHBhdGggZD0iTTE0NCwzNDYgQTExMiwxMTIgMCAwIDEgMzY4LDM0NiIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjRkZGRkZGIiBzdHJva2Utd2lkdGg9IjM4Ii8+PHBhdGggZD0iTTEwNCwzNTYgQTQwLDQwIDAgMCAxIDE4NCwzNTYgVjM5MCBBNDAsNDAgMCAwIDEgMTA0LDM5MCBaIiBmaWxsPSIjRkZGRkZGIi8+PHBhdGggZD0iTTMyOCwzNTYgQTQwLDQwIDAgMCAxIDQwOCwzNTYgVjM5MCBBNDAsNDAgMCAwIDEgMzI4LDM5MCBaIiBmaWxsPSIjRkZGRkZGIi8+PHBhdGggZD0iTTIwMi40NiwxOTkuOTcgQzE5NC43MywyMDMuMjYgMTY4Ljk3LDE3Mi4yNSAxNTMuODgsMTM2LjcxIEMxNDUuMywxMTYuNSAxNDYuNTksOTYuNTkgMTU2Ljc1LDkyLjI4IEMxNjYuOTEsODcuOTYgMTgyLjEyLDEwMC44NyAxOTAuNywxMjEuMDggQzIwNS43OSwxNTYuNjIgMjEwLjIsMTk2LjY5IDIwMi40NiwxOTkuOTcgWiIgZmlsbD0iI0I5QUJGRiIvPjxwYXRoIGQ9Ik0zMDkuNTQsMTk5Ljk3IEMzMDEuOCwxOTYuNjkgMzA2LjIxLDE1Ni42MiAzMjEuMywxMjEuMDggQzMyOS44OCwxMDAuODcgMzQ1LjA5LDg3Ljk2IDM1NS4yNSw5Mi4yOCBDMzY1LjQxLDk2LjU5IDM2Ni43LDExNi41IDM1OC4xMiwxMzYuNzEgQzM0My4wMywxNzIuMjUgMzE3LjI3LDIwMy4yNiAzMDkuNTQsMTk5Ljk3IFoiIGZpbGw9IiNCOUFCRkYiLz48cGF0aCBkPSJNMTI5LDM1NSBBMTUsMTUgMCAwIDEgMTU5LDM1NSBWMzkxIEExNSwxNSAwIDAgMSAxMjksMzkxIFoiIGZpbGw9IiNCOUFCRkYiLz48cGF0aCBkPSJNMzUzLDM1NSBBMTUsMTUgMCAwIDEgMzgzLDM1NSBWMzkxIEExNSwxNSAwIDAgMSAzNTMsMzkxIFoiIGZpbGw9IiNCOUFCRkYiLz48L2c+Cjwvc3ZnPgo=" alt="">bunny pod</span>
+          <span class="reference"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii0zOCAtMzggNTg4IDU4OCIgd2lkdGg9IjEwMjQiIGhlaWdodD0iMTAyNCI+CiAgPGRlZnM+CiAgICA8bGluZWFyR3JhZGllbnQgaWQ9ImJnIiB4Mj0iMSIgeTI9IjEiPgogICAgICA8c3RvcCBzdG9wLWNvbG9yPSIjMUUzQThBIiAvPgogICAgICA8c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM1QjIxQjYiIC8+CiAgICA8L2xpbmVhckdyYWRpZW50PgogIDwvZGVmcz4KICA8cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgcng9IjExMSIgZmlsbD0idXJsKCNiZykiIC8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoLTkgMSkiPgogICAgPHBhdGggZD0iTTI0MiAzMTF2MzZjMCA1MCAyOSA3NyA3NCA3N3M3My0zMCA3My02OXYtMzAiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iMjUiIGZpbGw9Im5vbmUiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgLz4KICAgIDxwYXRoIGQ9Ik0xNzEgMjA4YzYgMTQgMTAgMzcgMTYgNTUgMTAgMzEgMjkgNDggNTUgNDhzNDUtMTcgNTUtNDhjNi0xOCAxMC00MSAxNi01NSIgc3Ryb2tlPSJ3aGl0ZSIgc3Ryb2tlLXdpZHRoPSIzNSIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiAvPgogICAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoLTIuNSAxOCkgc2NhbGUoLjg0IC44NCkgdHJhbnNsYXRlKDM0IDApIj4KICAgICAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoLTQ2IDApIj4KICAgICAgICA8cGF0aCBkPSJNMjA1LjQzLDI1My4wMyBDMTQ3LjkzLDE5OC4xOCA5My4xMyw5Mi4xMiAxNDYuOTgsNjkuMjYgQzIwMC44Myw0Ni40MSAyMzkuMDYsMTU5LjUgMjM4LjU3LDIzOC45NyBaIiBmaWxsPSIjRkZGRkZGIiAvPgogICAgICAgIDxwYXRoIGQ9Ik0yMDIuNDYsMTk5Ljk3IEMxOTQuNzMsMjAzLjI2IDE2OC45NywxNzIuMjUgMTUzLjg4LDEzNi43MSBDMTQ1LjMsMTE2LjUgMTQ2LjU5LDk2LjU5IDE1Ni43NSw5Mi4yOCBDMTY2LjkxLDg3Ljk2IDE4Mi4xMiwxMDAuODcgMTkwLjcsMTIxLjA4IEMyMDUuNzksMTU2LjYyIDIxMC4yLDE5Ni42OSAyMDIuNDYsMTk5Ljk3IFoiIGZpbGw9IiNCOUFCRkYiIC8+CiAgICAgIDwvZz4KICAgICAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoNDYgMCkiPgogICAgICAgIDxwYXRoIGQ9Ik0yNzMuNDMsMjM4Ljk3IEMyNzIuOTQsMTU5LjUgMzExLjE3LDQ2LjQxIDM2NS4wMiw2OS4yNiBDNDE4Ljg3LDkyLjEyIDM2NC4wNywxOTguMTggMzA2LjU3LDI1My4wMyBaIiBmaWxsPSIjRkZGRkZGIiAvPgogICAgICAgIDxwYXRoIGQ9Ik0zMDkuNTQsMTk5Ljk3IEMzMDEuOCwxOTYuNjkgMzA2LjIxLDE1Ni42MiAzMjEuMywxMjEuMDggQzMyOS44OCwxMDAuODcgMzQ1LjA5LDg3Ljk2IDM1NS4yNSw5Mi4yOCBDMzY1LjQxLDk2LjU5IDM2Ni43LDExNi41IDM1OC4xMiwxMzYuNzEgQzM0My4wMywxNzIuMjUgMzE3LjI3LDIwMy4yNiAzMDkuNTQsMTk5Ljk3IFoiIGZpbGw9IiNCOUFCRkYiIC8+CiAgICAgIDwvZz4KICAgIDwvZz4KICAgIDxjaXJjbGUgY3g9IjM4OSIgY3k9IjMwMyIgcj0iMzkiIGZpbGw9IndoaXRlIiAvPgogICAgPGNpcmNsZSBjeD0iMzg5IiBjeT0iMzAzIiByPSIyMSIgZmlsbD0iI0I5QUJGRiIgLz4KICA8L2c+Cjwvc3ZnPg==" alt="">bunny doctor</span>
+        </div>
+      </figure>
+    </section>
+    <nav class="controls" aria-label="Concept filters and Android preview">
+      <div class="filters" role="group" aria-label="Show concepts">
+        <button type="button" class="filter" id="all" aria-pressed="true">All concepts <span class="count">8</span></button>
+        <button type="button" class="filter" id="shortlist" aria-pressed="false">Shortlist <span class="count" id="count">0</span></button>
+      </div>
+      <label class="mask-control">Android mask
+        <select id="mask"><option value="circle">Circle</option><option value="rounded">Rounded square</option><option value="teardrop">Teardrop</option></select>
+      </label>
+    </nav>
+    <div class="grid" id="concepts" data-mask="circle"></div>
+    <section hidden id="empty" class="empty">
+      <h2>Your shortlist is empty</h2><p>Star a concept to add it here.</p>
+      <button type="button" class="secondary" id="back-to-all">Show all concepts</button>
+    </section>
+    <noscript>Enable JavaScript to compare the eight concepts and save feedback.</noscript>
+  </main>
+  <footer>
+    <div class="wrap"><span id="storage-info">Feedback saves in this browser.</span><button type="button" class="secondary review-open">Review feedback</button></div>
+  </footer>
+  <dialog id="review" aria-labelledby="review-title">
+    <div class="title-row">
+      <h2 id="review-title">Your feedback</h2>
+      <button type="button" class="close" id="close" aria-label="Close feedback"><svg aria-hidden="true" class="ui-icon"><use href="#ui-x"/></svg></button>
+    </div>
+    <p class="summary" id="summary"></p>
+    <label class="dialog-label" for="overall">Overall direction</label>
+    <textarea id="overall" placeholder="Colours to try, shapes to combine, or a new direction…"></textarea>
+    <div class="dialog-actions">
+      <button type="button" id="copy" class="primary">Copy feedback</button>
+      <button type="button" id="download" class="secondary">Download notes</button>
+    </div>
+    <p class="store-info">Bring the copied text or downloaded file back to the chat.</p>
+    <p id="export-status" role="status"></p>
+    <textarea id="copy-fallback" aria-label="Feedback text to copy" readonly hidden></textarea>
+  </dialog>
+  <div id="announce" class="sr" role="status"></div>
+  <script>
+    "use strict";
+    const concepts = [
+      {id: "window", name: "Window hop", description: "Two overlapping windows put the bunny ears on the one in front.", palette: "lagoon and pear", top: "#12877e", bottom: "#075365", face: "#fff8dc", detail: "#b9ed91", cut: "#08736f", stage: "#d8ebe1"},
+      {id: "key", name: "Return key", description: "The ears sit on a single keycap. A bent return arrow is cut into its face.", palette: "persimmon and cream", top: "#f57543", bottom: "#b73430", face: "#fff4db", detail: "#ffd095", cut: "#bb4430", stage: "#f4ddcb"},
+      {id: "spring", name: "Coiled spring", description: "A tilted pair of ears rests on a spring drawn with one continuous stroke.", palette: "chartreuse and pine", top: "#e5f16a", bottom: "#a7ce45", face: "#243b31", detail: "#91b94b", cut: "#a7ce45", stage: "#e6eacf"},
+      {id: "skip", name: "Skip ahead", description: "Two play triangles point forward, with the ears riding the first one.", palette: "cobalt and apricot", top: "#435de9", bottom: "#263493", face: "#fff8ed", detail: "#ffba76", cut: "#2939a4", stage: "#dee2f1"},
+      {id: "bound", name: "Cottontail", description: "A rabbit caught mid-leap, with swept-back ears, a round tail and tucked paws.", palette: "guava and mulberry", top: "#ffc4d8", bottom: "#e67c9b", face: "#57253f", detail: "#e89cb7", cut: "#f5a3bb", stage: "#f1dfe4"},
+      {id: "burrow", name: "Open burrow", description: "An arched doorway grows two ears. A gold door swings open beneath them.", palette: "midnight and brass", top: "#25394a", bottom: "#28172f", face: "#faf0de", detail: "#f4bd65", cut: "#33263b", stage: "#e2dedd"},
+      {id: "grid", name: "Hopscotch", description: "One shortcut tile lifts out of a four-button deck, taking the ears with it.", palette: "saffron and aubergine", top: "#ffd46e", bottom: "#e99b47", face: "#4c2b43", detail: "#fff3c9", cut: "#e9ab4e", stage: "#f3e7c9"},
+      {id: "switch", name: "Quick switch", description: "The ears follow the thumb of a toggle all the way to its right-hand stop.", palette: "lilac and ultramarine", top: "#e5d7ff", bottom: "#b0a1f2", face: "#39349e", detail: "#fbf5ff", cut: "#b9adfa", stage: "#e8e2ef"}
+    ];
+    const byId = id => document.getElementById(id);
+    const ids = concepts.map(concept => concept.id);
+    const storageKey = "bunny-hop-icon-review-v1";
+    const state = {stars: new Set(), notes: {}, overall: "", mask: "circle"};
+    let canSave = true;
+    let shortlistOnly = false;
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "{}") || {};
+      if (Array.isArray(saved.stars)) state.stars = new Set(saved.stars.filter(id => ids.includes(id)));
+      for (const id of ids) {
+        if (typeof saved.notes?.[id] === "string") state.notes[id] = saved.notes[id];
+      }
+      if (typeof saved.overall === "string") state.overall = saved.overall;
+      if (["circle", "rounded", "teardrop"].includes(saved.mask)) state.mask = saved.mask;
+    } catch { canSave = false }
+    function updateStorageMessage() {
+      byId("storage-info").textContent = canSave ? "Feedback saves in this browser." : "Use Review feedback to export a copy. Browser storage is unavailable.";
+    }
+    function persist() {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify({...state, stars: [...state.stars]}));
+        canSave = true;
+      } catch { canSave = false }
+      updateStorageMessage();
+    }
+    function uiIcon(id) {
+      return '<svg class="ui-icon" aria-hidden="true"><use href="#ui-' + id + '"/></svg>';
+    }
+    function appIcon(id, platform) {
+      return '<span class="app-icon ' + platform + '-icon"><svg aria-hidden="true" viewBox="0 0 128 128"><use href="#' + id + '"/></svg></span>';
+    }
+    function menuIcon(id) {
+      return '<svg aria-hidden="true" class="menu-mark" viewBox="0 0 24 24"><use href="#' + id + '-mini"/></svg>';
+    }
+    function noteLabel(concept) {
+      return state.notes[concept.id]?.trim() ? "Edit note" : "Add a note";
+    }
+    function makeCard(concept) {
+      const {id, name, description, palette} = concept;
+      const card = document.createElement("article");
+      card.className = "card";
+      card.id = "concept-" + id;
+      card.setAttribute("aria-labelledby", "name-" + id);
+      for (const key of ["top", "bottom", "face", "detail", "cut", "stage"]) card.style.setProperty("--" + key, concept[key]);
+      // Only the fixed artwork and its captions enter the template. Notes use form values.
+      card.innerHTML = `
+        <div class="stage" role="group" aria-label="${name} in ${palette}">
+          <figure class="sample">${appIcon(id, "mac")}<figcaption>Mac app</figcaption></figure>
+          <figure class="sample">${appIcon(id, "android")}<figcaption>Android</figcaption></figure>
+        </div>
+        <div class="small-proofs">
+          <figure class="spotlight">${appIcon(id, "mac")}<figcaption class="proof-label">Spotlight</figcaption></figure>
+          <figure class="menu-proof"><figcaption>Menu bar · 18 px</figcaption>
+            <span class="menu-strip" aria-label="Light and dark appearances"><span class="menu-light">${menuIcon(id)}</span><span class="menu-dark">${menuIcon(id)}</span></span>
+          </figure>
+        </div>
+        <div class="card-body">
+          <div class="title-row"><h2 class="concept-name" id="name-${id}">${name}</h2><button type="button" class="star" aria-label="Shortlist ${name}" title="Shortlist ${name}">${uiIcon("star")}</button></div>
+          <p>${description}</p>
+          <details class="notes"><summary>${uiIcon("note")}<span class="note-label"></span><span class="palette">${palette}</span></summary>
+            <label class="sr" for="note-${id}">Feedback on ${name}</label>
+            <textarea id="note-${id}" rows="2" placeholder="What should change or stay?"></textarea>
+          </details>
+        </div>`;
+      const note = card.querySelector("textarea");
+      const summary = card.querySelector(".note-label");
+      note.value = state.notes[id] || "";
+      summary.textContent = noteLabel(concept);
+      note.addEventListener("input", () => {
+        state.notes[id] = note.value;
+        summary.textContent = noteLabel(concept);
+        persist();
+      });
+      card.querySelector(".star").addEventListener("click", () => {
+        const previousIndex = concepts.filter(item => state.stars.has(item.id)).findIndex(item => item.id === id);
+        if (state.stars.has(id)) state.stars.delete(id);
+        else state.stars.add(id);
+        renderFilter();
+        persist();
+        byId("announce").textContent = name + (state.stars.has(id) ? " shortlisted." : " removed from shortlist.");
+        if (shortlistOnly && !state.stars.has(id)) {
+          const visible = [...byId("concepts").querySelectorAll(".card:not([hidden]) .star")];
+          (visible[Math.min(previousIndex, visible.length - 1)] || byId("back-to-all")).focus();
+        }
+      });
+      return card;
+    }
+    function renderFilter() {
+      for (const concept of concepts) {
+        const card = byId("concept-" + concept.id);
+        const starred = state.stars.has(concept.id);
+        card.hidden = shortlistOnly && !starred;
+        card.querySelector(".star").setAttribute("aria-pressed", String(starred));
+      }
+      byId("all").setAttribute("aria-pressed", String(!shortlistOnly));
+      byId("shortlist").setAttribute("aria-pressed", String(shortlistOnly));
+      byId("count").textContent = state.stars.size;
+      byId("empty").hidden = !shortlistOnly || state.stars.size > 0;
+    }
+    function showAll() { shortlistOnly = false; renderFilter() }
+    for (const concept of concepts) byId("concepts").append(makeCard(concept));
+    byId("all").addEventListener("click", showAll);
+    byId("back-to-all").addEventListener("click", () => { showAll(); byId("all").focus() });
+    byId("shortlist").addEventListener("click", () => { shortlistOnly = true; renderFilter() });
+    byId("mask").value = state.mask;
+    byId("concepts").dataset.mask = state.mask;
+    byId("mask").addEventListener("change", event => {
+      state.mask = event.target.value;
+      byId("concepts").dataset.mask = state.mask;
+      persist();
+    });
+    byId("overall").value = state.overall;
+    byId("overall").addEventListener("input", event => { state.overall = event.target.value; persist() });
+    function selectedNames() { return concepts.filter(item => state.stars.has(item.id)).map(item => item.name) }
+    for (const button of document.querySelectorAll(".review-open")) button.addEventListener("click", () => {
+      const selected = selectedNames();
+      const noted = concepts.filter(item => state.notes[item.id]?.trim()).length;
+      byId("summary").textContent = (selected.length ? "Your shortlist includes " + selected.join(", ") + "." : "Your shortlist is empty.") +
+        " " + noted + (noted === 1 ? " concept note." : " concept notes.");
+      byId("export-status").textContent = "";
+      byId("copy-fallback").hidden = true;
+      byId("review").showModal();
+    });
+    byId("close").addEventListener("click", () => byId("review").close());
+    function feedback() {
+      const lines = ["# bunny hop icon feedback", "", "## Shortlist", ""];
+      const selected = selectedNames();
+      lines.push(...(selected.length ? selected.map(name => "- " + name) : ["No favourites selected."]));
+      if (state.overall.trim()) lines.push("", "## Overall direction", "", state.overall.trim());
+      const noted = concepts.filter(item => state.notes[item.id]?.trim());
+      if (noted.length) {
+        lines.push("", "## Concept notes");
+        for (const item of noted) lines.push("", "### " + item.name, "", state.notes[item.id].trim());
+      }
+      return lines.join("\n") + "\n";
+    }
+    byId("copy").addEventListener("click", async () => {
+      const text = feedback();
+      const manual = byId("copy-fallback");
+      try {
+        await navigator.clipboard.writeText(text);
+        manual.hidden = true;
+      } catch {
+        manual.value = text;
+        manual.hidden = false;
+        manual.focus();
+        manual.select();
+        let copied = false;
+        try { copied = document.execCommand("copy") } catch { /* Leave the selection ready to copy. */ }
+        if (!copied) { byId("export-status").textContent = "Copy the selected feedback below."; return }
+        manual.hidden = true;
+        byId("copy").focus();
+      }
+      byId("export-status").textContent = "Feedback copied.";
+    });
+    byId("download").addEventListener("click", () => {
+      const url = URL.createObjectURL(new Blob([feedback()], {type: "text/markdown;charset=utf-8"}));
+      const link = document.createElement("a");
+      link.href = url; link.download = "bunny-hop-icon-feedback.md";
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      byId("export-status").textContent = "Feedback file prepared.";
+    });
+    updateStorageMessage();
+    renderFilter();
+  </script>
+</body>
+</html>
