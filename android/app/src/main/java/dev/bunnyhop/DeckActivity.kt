@@ -16,6 +16,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
 import android.widget.*
+import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.CaptureActivity
 import org.json.JSONArray
 import org.json.JSONObject
@@ -294,6 +295,7 @@ class DeckActivity : Activity() {
             when (i) {
                 0 -> startActivityForResult(Intent(this, CaptureActivity::class.java).apply {
                     action = "com.google.zxing.client.android.SCAN"
+                    putExtra(Intents.Scan.ORIENTATION_LOCKED, false)
                     putExtra("SCAN_FORMATS", "QR_CODE")
                     putExtra("PROMPT_MESSAGE", "Scan the QR code in the bunny hop Mac menu")
                 }, 7)

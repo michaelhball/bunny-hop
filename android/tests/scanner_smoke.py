@@ -14,19 +14,28 @@ def adb(*args):
     return subprocess.check_output(["adb", "-s", serial, *args], text=True, timeout=30).strip()
 
 
-def wait_for_text(label):
+def wait_for_text(label, scroll=False):
+    labels = []
     for _ in range(12):
         adb("shell", "uiautomator", "dump", "/data/local/tmp/bunny-hop-ui.xml")
         tree = ElementTree.fromstring(adb("shell", "cat", "/data/local/tmp/bunny-hop-ui.xml"))
+        labels = [node.get("text") for node in tree.iter("node") if node.get("text")]
         for node in tree.iter("node"):
             if node.get("text", "").casefold() == label.casefold():
                 return node
+        if scroll:
+            listing = tree.find(".//node[@class='android.widget.ListView'][@scrollable='true']")
+            if listing is not None:
+                left, top, right, bottom = map(int, re.findall(r"\d+", listing.get("bounds")))
+                x = str((left + right) // 2)
+                margin = (bottom - top) // 5
+                adb("shell", "input", "swipe", x, str(bottom - margin), x, str(top + margin), "220")
         time.sleep(.2)
-    raise AssertionError(f"Missing screen control: {label}")
+    raise AssertionError(f"Missing screen control {label!r}. Visible emulator labels: {labels!r}")
 
 
-def tap(label):
-    left, top, right, bottom = map(int, re.findall(r"\d+", wait_for_text(label).get("bounds")))
+def tap(label, scroll=False):
+    left, top, right, bottom = map(int, re.findall(r"\d+", wait_for_text(label, scroll).get("bounds")))
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
 
@@ -35,11 +44,18 @@ if __name__ == "__main__":
     adb("install", "-r", sys.argv[1])
     adb("shell", "pm", "clear", "dev.bunnyhop")
     adb("shell", "pm", "grant", "dev.bunnyhop", "android.permission.CAMERA")
-    adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
-    tap("Pair Mac")
-    tap("Scan Mac QR code")
-    wait_for_text("Scan the QR code in the bunny hop Mac menu")
-    assert adb("shell", "pidof", "dev.bunnyhop"), "Scanner process exited."
-    adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    wait_for_text("Pair Mac")
-    print("Scanner opened, displayed the preview prompt, and returned to the deck.")
+    rotation = adb("shell", "wm", "user-rotation").split()
+    adb("shell", "wm", "user-rotation", "lock", "0")
+    try:
+        adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
+        tap("Pair Mac")
+        tap("Scan Mac QR code")
+        wait_for_text("Scan the QR code in the bunny hop Mac menu")
+        tree = ElementTree.fromstring(adb("shell", "cat", "/data/local/tmp/bunny-hop-ui.xml"))
+        assert tree.get("rotation") == "0", "Scanner rotated away from the user's portrait setting."
+        assert adb("shell", "pidof", "dev.bunnyhop"), "Scanner process exited."
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        wait_for_text("Pair Mac")
+        print("Scanner stayed in portrait, showed the preview, and returned to the deck.")
+    finally:
+        adb("shell", "wm", "user-rotation", *rotation)

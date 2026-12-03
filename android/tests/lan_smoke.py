@@ -56,7 +56,7 @@ def run():
                 version, cipher = server.negotiated
                 assert version == "TLSv1.3", version
                 tap("Setup")
-                tap("Connection details")
+                tap("Connection details", scroll=True)
                 wait_for_text("Local network\n" + cipher)
                 tap("OK")
 

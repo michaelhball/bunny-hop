@@ -1,10 +1,13 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application android:allowBackup="false" android:dataExtractionRules="@xml/backup_rules"
         android:icon="@drawable/bunny" android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:networkSecurityConfig="@xml/network_security">
+        <activity android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullUser" tools:replace="android:screenOrientation" />
         <activity android:name=".DeckActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
