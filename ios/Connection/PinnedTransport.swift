@@ -1,0 +1,108 @@
+import CryptoKit
+import Foundation
+import Security
+
+final class PinnedTransport: NSObject, URLSessionTaskDelegate {
+    let host: String
+    let port: Int
+    let fingerprint: String
+
+    init(host: String, port: Int, fingerprint: String) {
+        self.host = host
+        self.port = port
+        self.fingerprint = fingerprint
+    }
+
+    func configuration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.urlCache = nil
+        config.urlCredentialStorage = nil
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.waitsForConnectivity = false
+        config.allowsCellularAccess = false
+        config.tlsMinimumSupportedProtocolVersion = .TLSv12
+        config.connectionProxyDictionary = ["HTTPEnable": false, "HTTPSEnable": false, "SOCKSEnable": false,
+                                            "ProxyAutoConfigEnable": false, "ProxyAutoDiscoveryEnable": false]
+        return config
+    }
+
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust, !space.isProxy(),
+              space.host == host, space.port == port, let trust = space.serverTrust, accepts(trust: trust)
+        else { completionHandler(.cancelAuthenticationChallenge, nil); return }
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+
+    func accepts(trust: SecTrust, now: Date = Date()) -> Bool {
+        guard let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let leaf = chain.first else { return false }
+        let der = SecCertificateCopyData(leaf) as Data
+        let digest = SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
+        guard digest == fingerprint, Self.isCurrent(der, now: now),
+              SecTrustSetPolicies(trust, SecPolicyCreateBasicX509()) == errSecSuccess,
+              SecTrustSetAnchorCertificates(trust, [leaf] as CFArray) == errSecSuccess,
+              SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+              SecTrustSetNetworkFetchAllowed(trust, false) == errSecSuccess,
+              SecTrustSetVerifyDate(trust, now as CFDate) == errSecSuccess else { return false }
+        // The companion generates a self-signed identity. Its scanned leaf hash
+        // authenticates the peer even when its local network address changes.
+        return SecTrustEvaluateWithError(trust, nil)
+    }
+
+    // Security.framework exposes a certificate's dates directly starting in iOS
+    // 18. Read only the RFC 5280 TBSCertificate validity field on all versions so
+    // even a matching, explicitly anchored leaf must be within its own lifetime.
+    static func isCurrent(_ der: Data, now: Date) -> Bool {
+        var certificate = DER(Array(der)[...])
+        guard var outer = certificate.take(0x30), var tbs = outer.take(0x30) else { return false }
+        if tbs.bytes.first == 0xa0, tbs.take(0xa0) == nil { return false }
+        guard tbs.take(0x02) != nil, tbs.take(0x30) != nil, tbs.take(0x30) != nil,
+              var validity = tbs.take(0x30), let start = validity.time(), let end = validity.time(),
+              validity.bytes.isEmpty else { return false }
+        return start <= now && now <= end
+    }
+}
+
+private struct DER {
+    var bytes: ArraySlice<UInt8>
+    init(_ bytes: ArraySlice<UInt8>) { self.bytes = bytes }
+
+    mutating func take(_ tag: UInt8) -> DER? {
+        guard bytes.popFirst() == tag, let first = bytes.popFirst() else { return nil }
+        var length = Int(first)
+        if first >= 128 {
+            let size = Int(first & 0x7f)
+            guard (1...4).contains(size), bytes.count >= size, bytes.first != 0 else { return nil }
+            length = bytes.prefix(size).reduce(0) { $0 * 256 + Int($1) }
+            guard length >= 128 else { return nil }
+            bytes = bytes.dropFirst(size)
+        }
+        guard bytes.count >= length else { return nil }
+        let result = DER(bytes.prefix(length))
+        bytes = bytes.dropFirst(length)
+        return result
+    }
+
+    mutating func time() -> Date? {
+        guard let tag = bytes.first, tag == 0x17 || tag == 0x18, let field = take(tag),
+              field.bytes.count == (tag == 0x17 ? 13 : 15), field.bytes.last == 90,
+              field.bytes.dropLast().allSatisfy({ (48...57).contains($0) }) else { return nil }
+        var text = String(decoding: field.bytes, as: UTF8.self)
+        if tag == 0x17 { text = (text.prefix(2) >= "50" ? "19" : "20") + text }
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.timeZone = TimeZone(secondsFromGMT: 0)
+        format.dateFormat = "yyyyMMddHHmmss'Z'"
+        format.isLenient = false
+        guard let date = format.date(from: text), format.string(from: date) == text else { return nil }
+        return date
+    }
+}

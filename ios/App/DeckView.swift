@@ -1,0 +1,226 @@
+import SwiftUI
+
+enum HopColor {
+    static let paper = Color(red: 25/255, green: 22/255, blue: 30/255)
+    static let card = Color(red: 54/255, green: 46/255, blue: 60/255)
+    static let pink = Color(red: 1, green: 195/255, blue: 220/255)
+    static let muted = Color(red: 207/255, green: 193/255, blue: 208/255)
+    static let green = Color(red: 106/255, green: 216/255, blue: 152/255)
+}
+
+private enum SheetContent {
+    case setup(String?), newPage, add(UUID), source(UUID), pageName(DeckPage), pinName(UUID, DeckPin)
+    case windowName(String, String, TmuxSource, Int)
+}
+private struct DeckSheet: Identifiable { let id = UUID(); let content: SheetContent }
+private struct Deletion: Identifiable { let id = UUID(); let title: String; let message: String; let remove: () -> Void }
+
+struct DeckView: View {
+    @ObservedObject var store: DeckStore
+    @State private var sheet: DeckSheet?
+    @State private var deletion: Deletion?
+    @Environment(\.dynamicTypeSize) private var typeSize
+    private func show(_ content: SheetContent) { sheet = DeckSheet(content: content) }
+    private var connectionLabel: String { store.connected ? "Connected to Mac" : store.paired ? "Mac disconnected" : "Mac unpaired" }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 9) {
+                Text("bunny hop").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.65)
+                Circle().fill(store.connected ? HopColor.green : HopColor.muted)
+                    .frame(width: 10, height: 10).accessibilityLabel(connectionLabel)
+                Spacer()
+                Button(store.paired ? "Setup" : "Pair Mac") { show(.setup(nil)) }
+                    .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("setup")
+            }
+            if !store.connectionNotice.isEmpty || !store.actionNotice.isEmpty {
+                HStack {
+                    Text(store.actionNotice.isEmpty ? store.connectionNotice : store.actionNotice)
+                        .font(.footnote).foregroundColor(HopColor.muted)
+                    Spacer()
+                    if store.paired && !store.connected { Button("Retry") { store.retry() }.buttonStyle(.bordered) }
+                    else if !store.actionNotice.isEmpty {
+                        Button { store.actionNotice = "" } label: { Image(systemName: "xmark.circle") }.accessibilityLabel("Dismiss")
+                    }
+                }
+            }
+            pageBar
+            if store.layout.pages.isEmpty {
+                Spacer()
+            } else {
+                TabView(selection: Binding(get: { store.layout.selected }, set: { store.select($0) })) {
+                    ForEach(store.layout.pages) { page in pageBody(page).tag(Optional(page.id)) }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+            }
+            Button { store.tap("/mic") } label: {
+                Label("Dictate", systemImage: "mic.fill").font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 55)
+                    .foregroundColor(HopColor.paper).background(HopColor.pink, in: RoundedRectangle(cornerRadius: 13))
+            }
+            .buttonStyle(.plain).disabled(!store.connected).opacity(store.connected ? 1 : 0.46)
+            .accessibilityHint("Toggle Superwhisper recording on your Mac").accessibilityIdentifier("dictate")
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+        .background(HopColor.paper.ignoresSafeArea())
+        .sheet(item: $sheet) { item in sheetBody(item.content) }
+        .alert(item: $deletion) { value in
+            Alert(title: Text(value.title), message: Text(value.message),
+                  primaryButton: .destructive(Text("Delete"), action: value.remove), secondaryButton: .cancel())
+        }
+        .onOpenURL { url in if url.scheme?.lowercased() == "bunnyhop" { show(.setup(url.absoluteString)) } }
+    }
+    private var pageBar: some View {
+        ScrollViewReader { reader in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(store.layout.pages) { page in
+                        let selected = store.layout.selected == page.id
+                        Button { store.select(page.id) } label: {
+                            Text(page.name).font(.subheadline.weight(.semibold)).lineLimit(1).padding(.horizontal, 13)
+                                .frame(minHeight: 44).foregroundColor(selected ? HopColor.paper : .white)
+                                .background(selected ? HopColor.pink : HopColor.card, in: RoundedRectangle(cornerRadius: 10))
+                        }
+                        .id(page.id).buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+                        .contextMenu {
+                            Button("Rename page") { show(.pageName(page)) }
+                            Button(page.live ? "Hide live tmux windows" : "Show live tmux windows") { store.setLive(page.id, !page.live) }
+                            if page.live { Button("Choose tmux session") { show(.source(page.id)) } }
+                            Button("Delete page", role: .destructive) {
+                                deletion = Deletion(title: "Delete " + page.name + "?", message: "This removes the page and its buttons.") { store.deletePage(page.id) }
+                            }
+                        }
+                    }
+                    Button { show(.newPage) } label: {
+                        HStack(spacing: 7) { Image(systemName: "plus"); if store.layout.pages.isEmpty { Text("Add your first page") } }
+                            .font(.subheadline.weight(.semibold)).padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+                            .background(HopColor.card, in: RoundedRectangle(cornerRadius: 10))
+                    }.buttonStyle(.plain).accessibilityLabel("Add a page").accessibilityIdentifier("add-page")
+                }
+            }
+            .onChange(of: store.layout.selected) { id in if let id { withAnimation { reader.scrollTo(id, anchor: .center) } } }
+        }
+    }
+    private func pageBody(_ page: DeckPage) -> some View {
+        let current = page.id == store.layout.selected
+        let pinned = Set(page.pins.map(\.route))
+        let windows = current && page.live ? store.snapshot.windows.filter { !pinned.contains($0.id) } : []
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 7), count: typeSize.isAccessibilitySize ? 1 : 2)
+        return ScrollView {
+            LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
+                ForEach(page.pins) { pin in
+                    let active = current && page.live && store.snapshot.windows.contains { $0.id == pin.route && $0.active }
+                    Button { store.tap(pin.route, source: pin.isTmux ? (pin.source ?? page.source) : nil) } label: {
+                        HopTile(store: store, title: pin.name, subtitle: pin.isTmux ? pin.kind : nil,
+                                app: pin.appID, active: active, activity: store.activity(for: pin))
+                    }
+                    .buttonStyle(.plain).accessibilityIdentifier("pin-" + pin.id.uuidString)
+                    .contextMenu {
+                        Button(pin.isTmux ? "Rename tmux window" : "Rename button") {
+                            if pin.isTmux { show(.windowName(pin.route, pin.name, pin.source ?? page.source, store.connectionID)) }
+                            else { show(.pinName(page.id, pin)) }
+                        }
+                        Button("Remove button", role: .destructive) {
+                            deletion = Deletion(title: "Remove " + pin.name + "?", message: "This removes its button from " + page.name + ".") { store.removePin(pin.id, from: page.id) }
+                        }
+                    }
+                }
+                ForEach(windows) { window in
+                    Button { store.tap(window.id, source: page.source) } label: {
+                        HopTile(store: store, title: window.name, subtitle: window.detail, app: nil,
+                                active: window.active, activity: store.connected ? window.claudeStatus : nil)
+                    }.buttonStyle(.plain)
+                    .contextMenu {
+                        Button("Rename tmux window") { show(.windowName(window.id, window.name, page.source, store.connectionID)) }
+                    }
+                }
+                Button { show(store.paired ? .add(page.id) : .setup(nil)) } label: {
+                    Image(systemName: "plus").font(.title2).foregroundColor(HopColor.pink)
+                        .frame(maxWidth: .infinity, minHeight: 78)
+                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(HopColor.muted, style: StrokeStyle(lineWidth: 1, dash: [5,4])))
+                }.buttonStyle(.plain).accessibilityLabel("Add a button").accessibilityIdentifier("add-button")
+            }
+            if current && page.live {
+                if let notice = store.snapshot.notice, !notice.isEmpty {
+                    Text(notice).font(.footnote).foregroundColor(HopColor.muted).padding(.top, 8)
+                }
+                if store.snapshot.chooseSource || (!store.connected && page.source == TmuxSource()) {
+                    Button("Choose tmux session") { show(store.paired ? .source(page.id) : .setup(nil)) }.buttonStyle(.bordered).controlSize(.large)
+                }
+            }
+        }
+    }
+    @ViewBuilder private func sheetBody(_ content: SheetContent) -> some View {
+        switch content {
+        case .setup(let link): ConnectionSettings(store: store, initialLink: link)
+        case .newPage: NewPageView(store: store)
+        case .add(let id): AddPinView(store: store, pageID: id)
+        case .source(let id):
+            NavigationView { SourcePicker(store: store, current: store.layout.pages.first { $0.id == id }?.source ?? TmuxSource()) {
+                store.setSource(id, $0); sheet = nil
+            }.toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { sheet = nil } } } }.navigationViewStyle(.stack)
+        case .pageName(let page):
+            NameEditor(title: "Rename page", initial: page.name) { store.renamePage(page.id, to: $0); sheet = nil }
+        case .pinName(let page, let pin):
+            NameEditor(title: "Rename button", initial: pin.name) { store.renamePin(pin.id, on: page, to: $0); sheet = nil }
+        case .windowName(let route, let name, let source, let identity):
+            NameEditor(title: "Rename tmux window", initial: name) { value in
+                guard store.connectionID == identity else { throw DeckFailure("The Mac changed. Open the window again.") }
+                try await store.renameWindow(route, to: value, source: source); sheet = nil
+            }
+        }
+    }
+}
+
+struct HopTile: View {
+    @ObservedObject var store: DeckStore
+    let title: String
+    let subtitle: String?
+    let app: String?
+    let active: Bool
+    let activity: String?
+    var body: some View {
+        HStack(spacing: 8) {
+            if let app { MacAppIcon(store: store, app: app) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline).foregroundColor(active ? HopColor.pink : .white).lineLimit(3)
+                if let subtitle { Text(subtitle).font(.caption).foregroundColor(HopColor.muted).lineLimit(2) }
+                if let activity, let status = claudeLabel(activity) {
+                    HStack(spacing: 4) { Circle().fill(status.1).frame(width: 7, height: 7); Text(status.0).font(.caption.weight(.medium)) }
+                        .foregroundColor(status.1).accessibilityLabel("Claude " + status.0)
+                }
+            }
+            Spacer(minLength: 0)
+        }.padding(11).frame(maxWidth: .infinity, minHeight: 78, alignment: .leading)
+        .background(HopColor.card, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(active ? HopColor.pink : .clear, lineWidth: 2))
+        .accessibilityElement(children: .combine).accessibilityAddTraits(active ? .isSelected : [])
+    }
+    private func claudeLabel(_ activity: String) -> (String, Color)? {
+        switch activity {
+        case "busy": return ("Working", Color(red: 0.57, green: 0.79, blue: 1))
+        case "waiting": return ("Needs input", Color(red: 1, green: 0.8, blue: 0.49))
+        case "idle": return ("Ready", Color(red: 0.64, green: 0.85, blue: 0.7))
+        default: return nil
+        }
+    }
+}
+
+struct MacAppIcon: View {
+    @ObservedObject var store: DeckStore
+    let app: String
+    @State private var image: UIImage?
+    @State private var imageOwner: Int?
+    var body: some View {
+        Group {
+            if let image { Image(uiImage: image).resizable().scaledToFit() }
+            else { Image(systemName: "app.dashed").foregroundColor(HopColor.muted) }
+        }.frame(width: 33, height: 33).accessibilityHidden(true)
+        .task(id: "\(app)-\(store.connectionID)-\(store.connected)") {
+            if imageOwner != store.connectionID { image = nil; imageOwner = store.connectionID }
+            if store.paired {
+                let icon = await store.icon(for: app)
+                if !Task.isCancelled, let icon { image = icon }
+            }
+        }
+    }
+}

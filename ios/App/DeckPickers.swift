@@ -1,0 +1,251 @@
+import SwiftUI
+
+// Keep path components from the Mac inside their original route segment.
+private func safeID(_ id: String) -> Bool {
+    !id.isEmpty && id != "." && id != ".." && id.utf8.count <= 255 &&
+        id.utf8.allSatisfy { (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [45,46,95].contains($0) }
+}
+
+private struct RemoteList<Row: Identifiable, Content: View, Extra: View>: View {
+    let title: String
+    let empty: String
+    let load: () async throws -> [Row]
+    @ViewBuilder let item: (Row) -> Content
+    @ViewBuilder let extra: () -> Extra
+    @State private var rows: [Row] = []
+    @State private var problem = ""
+    @State private var loading = true
+    @State private var refreshID = 0
+    @State private var generation = 0
+    var body: some View {
+        List {
+            if loading && rows.isEmpty { ProgressView("Loading…") }
+            if !problem.isEmpty { Text(problem).foregroundColor(.orange) }
+            if !loading && rows.isEmpty && problem.isEmpty { Text(empty).foregroundColor(.secondary) }
+            ForEach(rows) { row in item(row) }
+            extra()
+        }
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .toolbar { ToolbarItem(placement: .primaryAction) {
+            Button { refreshID += 1 } label: { Image(systemName: "arrow.clockwise") }.accessibilityLabel("Refresh")
+        } }
+        .task(id: refreshID) { await reload() }
+        .refreshable { await reload() }
+    }
+    @MainActor private func reload() async {
+        generation += 1; let id = generation
+        loading = true; problem = ""
+        do {
+            let result = try await load()
+            guard !Task.isCancelled, generation == id else { return }
+            rows = result
+        } catch {
+            guard !Task.isCancelled, generation == id else { return }
+            rows = []; problem = error.localizedDescription
+        }
+        loading = false
+    }
+}
+
+struct SourcePicker: View {
+    @ObservedObject var store: DeckStore
+    let current: TmuxSource
+    var acceptSole = false
+    let choose: (TmuxSource) -> Void
+    @State private var marked: String?
+    var body: some View {
+        RemoteList(title: "Choose tmux session", empty: "Attach a tmux session in iTerm, then refresh.", load: {
+            let tabs = try await store.entries("/tabs", key: "tabs").filter { $0.tmux == true && UUID(uuidString: $0.id) != nil }
+            let same = tabs.filter { current.session != nil && $0.sessionKey == current.session }
+            let exact = tabs.first { $0.id == current.tab && (current.session == nil || $0.sessionKey == nil || $0.sessionKey == current.session) }
+            marked = exact?.id ?? (same.count == 1 ? same[0].id : nil)
+            if acceptSole, tabs.count == 1 { choose(tabs[0].source) }
+            return tabs
+        }, item: { tab in
+            Button { choose(tab.source) } label: {
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(tab.sessionName ?? tab.name).foregroundColor(.primary)
+                        if let location = tab.location { Text(location).font(.footnote).foregroundColor(.secondary) }
+                    }
+                    Spacer()
+                    if tab.id == marked {
+                        Image(systemName: "checkmark").accessibilityLabel("Selected")
+                    }
+                }
+            }
+        }, extra: { EmptyView() })
+    }
+}
+
+struct AddPinView: View {
+    @ObservedObject var store: DeckStore
+    let pageID: UUID
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft: DraftPin?
+    @State private var addedDraft = false
+    private var page: DeckPage? { store.layout.pages.first { $0.id == pageID } }
+    private func add(_ pin: DeckPin) { store.addPin(pin, to: pageID); dismiss() }
+    var body: some View {
+        NavigationView {
+            List {
+                NavigationLink { MacAppsPicker(store: store, add: add, edit: { draft = $0 }) } label: { Label("Mac app or window", systemImage: "macwindow") }
+                NavigationLink {
+                    RemoteList(title: "Choose iTerm tab", empty: "No iTerm tabs are available.", load: {
+                        try await store.entries("/tabs", key: "tabs").filter { UUID(uuidString: $0.id) != nil }
+                    }, item: { tab in
+                        Button { add(DeckPin(name: tab.name, kind: "iTerm tab", route: "/tab/" + tab.id)) } label: {
+                            VStack(alignment: .leading) { Text(tab.name); if let location = tab.location { Text(location).font(.footnote).foregroundColor(.secondary) } }
+                        }
+                    }, extra: { EmptyView() })
+                } label: { Label("iTerm tab", systemImage: "terminal") }
+                NavigationLink { TmuxPinSource(store: store, initial: page?.source ?? TmuxSource(), add: add) } label: {
+                    Label("tmux window", systemImage: "rectangle.split.2x1")
+                }
+            }
+            .navigationTitle("Add to " + (page?.name ?? "page")).navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }.navigationViewStyle(.stack)
+        .sheet(item: $draft, onDismiss: { if addedDraft { dismiss() } }) { item in
+            NameEditor(title: "Name this button", initial: item.initial) { name in
+                store.addPin(DeckPin(name: name, kind: item.kind, route: item.route), to: pageID)
+                addedDraft = true; draft = nil
+            }
+        }
+        .onChange(of: store.connectionID) { _ in dismiss() }
+    }
+}
+
+private struct MacAppsPicker: View {
+    @ObservedObject var store: DeckStore
+    let add: (DeckPin) -> Void
+    let edit: (DraftPin) -> Void
+    var body: some View {
+        RemoteList(title: "Open Mac apps", empty: "No open Mac apps were found.", load: {
+            try await store.entries("/apps").filter { $0.running != false && safeID($0.id) }
+                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        }, item: { app in
+            NavigationLink { MacAppTargets(store: store, app: app, add: add, edit: edit) } label: {
+                HStack { MacAppIcon(store: store, app: app.id); Text(app.name) }
+            }
+        }, extra: { EmptyView() })
+    }
+}
+
+private struct DraftPin: Identifiable { let id = UUID(); let initial: String; let kind: String; let route: String }
+private struct WindowChoice: Identifiable {
+    let entry: MacEntry
+    let duplicateNumber: Int?
+    var id: String { entry.id }
+}
+
+private struct MacAppTargets: View {
+    @ObservedObject var store: DeckStore
+    let app: MacEntry
+    let add: (DeckPin) -> Void
+    let edit: (DraftPin) -> Void
+    @State private var problem = ""
+    @State private var readingLink = false
+    private var route: String { "/apps/" + app.id }
+    private var chatKind: String? {
+        if app.id == "com.openai.codex" { return "codex" }
+        if app.id == "com.anthropic.claudefordesktop" { return "claude" }
+        return nil
+    }
+    var body: some View {
+        List {
+            Button("Pin whole app") { add(DeckPin(name: app.name, kind: "Mac app", route: route)) }
+            NavigationLink {
+                RemoteList(title: "Windows in " + app.name, empty: "This app has no available windows.", load: {
+                    let windows = try await store.entries(route).filter { safeID($0.id) }
+                    let counts = Dictionary(grouping: windows, by: \.name)
+                    return windows.enumerated().map { index, window in
+                        WindowChoice(entry: window, duplicateNumber: (counts[window.name]?.count ?? 0) > 1 ? index + 1 : nil)
+                    }
+                }, item: { window in
+                    Button { edit(DraftPin(initial: window.entry.name, kind: app.name + " window", route: route + "/" + window.id)) } label: {
+                        VStack(alignment: .leading) {
+                            Text(window.entry.name)
+                            if let number = window.duplicateNumber { Text("Window " + String(number)).font(.footnote).foregroundColor(.secondary) }
+                        }
+                    }
+                }, extra: { EmptyView() })
+            } label: { Text("Choose a window") }
+            if let kind = chatKind {
+                if kind == "codex" {
+                    NavigationLink {
+                        RemoteList(title: "Codex chats", empty: "No recent Codex chats were found.", load: {
+                            try await store.entries("/chats/codex").filter { UUID(uuidString: $0.id) != nil }
+                        }, item: { chat in
+                            Button(chat.name) { add(DeckPin(name: chat.name, kind: "Codex chat", route: "/chat/codex/" + chat.id)) }
+                        }, extra: { clipboard(kind) })
+                    } label: { Text("Choose a chat") }
+                } else { clipboard(kind) }
+            }
+        }
+        .navigationTitle(app.name).navigationBarTitleDisplayMode(.inline)
+    }
+    private func clipboard(_ kind: String) -> some View {
+        Section {
+            Button(readingLink ? "Reading…" : "Use link from Mac clipboard") {
+                guard !readingLink else { return }; readingLink = true; problem = ""
+                Task {
+                    defer { readingLink = false }
+                    do {
+                        let reply = try await store.request("/chats/clipboard")
+                        guard reply["app"] as? String == kind, let id = reply["id"] as? String, UUID(uuidString: id) != nil else {
+                            throw DeckFailure("Copy a link to this app’s chat on your Mac first.")
+                        }
+                        edit(DraftPin(initial: app.name + " chat", kind: app.name + " chat", route: "/chat/" + kind + "/" + id))
+                    } catch { problem = error.localizedDescription }
+                }
+            }.disabled(readingLink)
+            if !problem.isEmpty { Text(problem).foregroundColor(.orange) }
+        } footer: { Text("Copy a conversation link in " + app.name + " on your Mac first.") }
+    }
+}
+
+private struct TmuxPinSource: View {
+    @ObservedObject var store: DeckStore
+    let initial: TmuxSource
+    let add: (DeckPin) -> Void
+    @State private var selected: TmuxSource?
+    var body: some View {
+        if let selected { TmuxPinPicker(store: store, initial: selected, add: add) }
+        else { SourcePicker(store: store, current: initial, acceptSole: true) { selected = $0 } }
+    }
+}
+
+private struct TmuxPinPicker: View {
+    @ObservedObject var store: DeckStore
+    @State private var source: TmuxSource
+    @State private var choosing = false
+    let add: (DeckPin) -> Void
+    init(store: DeckStore, initial: TmuxSource, add: @escaping (DeckPin) -> Void) {
+        self.store = store; self.add = add; _source = State(initialValue: initial)
+    }
+    var body: some View {
+        RemoteList(title: "Choose tmux window", empty: "No windows are available in this session.", load: {
+            let state = try await store.loadWindows(source)
+            if state.windows.isEmpty, let notice = state.notice, !notice.isEmpty { throw DeckFailure(notice) }
+            guard let wanted = source.session else { return state.windows }
+            return state.windows.filter { $0.pinRoute == nil || TmuxSource.sessionKey(from: $0.pinRoute) == wanted }
+        }, item: { window in
+            Button {
+                guard let route = window.pinRoute, let session = TmuxSource.sessionKey(from: route) else { return }
+                add(DeckPin(name: window.name, kind: "tmux window", route: route, source: TmuxSource(tab: source.tab, session: session)))
+            } label: {
+                VStack(alignment: .leading) {
+                    Text(window.name)
+                    Text(window.pinRoute == nil ? "Update bunny hop on your Mac to pin this window." : window.detail).font(.footnote).foregroundColor(.secondary)
+                }
+            }.disabled(TmuxSource.sessionKey(from: window.pinRoute) == nil)
+        }, extra: { Button("Choose another tmux session") { choosing = true } })
+        .id(source)
+        .sheet(isPresented: $choosing) {
+            NavigationView { SourcePicker(store: store, current: source) { source = $0; choosing = false }
+                .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { choosing = false } } }
+            }.navigationViewStyle(.stack)
+        }
+    }
+}

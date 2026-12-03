@@ -1,0 +1,28 @@
+name: iPhone CI
+on:
+  push:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Choose an available iPhone
+        run: |
+          phone=$(xcrun simctl list devices available --json | jq -er '
+            [.devices | to_entries[] | select(.key | contains(".iOS-"))
+             | (.key | split("iOS-")[1] | split("-") | map(tonumber)) as $version
+             | .value[] | select(.name | startswith("iPhone")) | { $version, udid }]
+            | sort_by(.version) | last.udid // empty')
+          echo "IPHONE_ID=$phone" >> "$GITHUB_ENV"
+      - name: Build and test on iPhone
+        run: |
+          python3 ios/test_simulator.py --device "$IPHONE_ID"

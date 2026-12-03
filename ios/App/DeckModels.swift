@@ -1,0 +1,99 @@
+import Foundation
+
+struct TmuxSource: Codable, Equatable, Hashable {
+    var tab: String?
+    var session: String?
+
+    var wireSession: String { session ?? "auto" }
+    static func sessionKey(from route: String?) -> String? {
+        guard let route, route.range(of: #"^/tmux/[0-9]+-[0-9]+/\$[0-9]+:@[0-9]+$"#, options: .regularExpression) != nil else { return nil }
+        let parts = route.split(separator: "/")
+        return String(parts[1]) + "/" + String(parts[2].prefix { $0 != ":" })
+    }
+}
+
+struct DeckPin: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    let kind: String
+    let route: String
+    var source: TmuxSource?
+
+    var isTmux: Bool { route.hasPrefix("/tmux/") }
+    var appID: String? {
+        let parts = route.split(separator: "/")
+        switch parts.first {
+        case "apps" where parts.count >= 2: return String(parts[1])
+        case "chat" where parts.count == 3:
+            return parts[1] == "codex" ? "com.openai.codex" : "com.anthropic.claudefordesktop"
+        case "tab": return "com.googlecode.iterm2"
+        default: return nil
+        }
+    }
+}
+
+struct DeckPage: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var live: Bool
+    var source = TmuxSource()
+    var pins: [DeckPin] = []
+}
+
+struct DeckLayout: Codable, Equatable {
+    var pages: [DeckPage] = []
+    var selected: UUID?
+}
+
+struct LiveWindow: Decodable, Equatable, Identifiable {
+    let target: String
+    let pinRoute: String?
+    let name: String
+    let detail: String
+    let active: Bool
+    let claudeStatus: String?
+    var id: String { pinRoute ?? "/window/" + target }
+}
+
+struct PinWindow: Decodable, Equatable {
+    let pinRoute: String
+    let name: String
+    let claudeStatus: String?
+}
+
+struct DeckSnapshot: Decodable, Equatable {
+    var windows: [LiveWindow] = []
+    var pinWindows: [PinWindow]?
+    var notice: String?
+    var needsTmuxClient: Bool?
+    var sessionKey: String?
+
+    var chooseSource: Bool {
+        needsTmuxClient == true || notice?.hasPrefix("Multiple tmux clients are attached.") == true
+    }
+}
+
+struct MacEntry: Decodable, Identifiable, Hashable {
+    let id: String
+    let name: String
+    let running: Bool?
+    let location: String?
+    let tmux: Bool?
+    let sessionName: String?
+    let sessionKey: String?
+
+    var source: TmuxSource { TmuxSource(tab: id, session: sessionKey) }
+}
+
+struct DeckFailure: LocalizedError {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var errorDescription: String? { text }
+}
+
+func decodePayload<T: Decodable>(_ type: T.Type, _ json: Any) throws -> T {
+    guard JSONSerialization.isValidJSONObject(json) else { throw DeckFailure("The Mac returned an unreadable response.") }
+    let data = try JSONSerialization.data(withJSONObject: json)
+    do { return try JSONDecoder().decode(type, from: data) }
+    catch { throw DeckFailure("The Mac returned an unexpected response. Check its bunny hop version.") }
+}

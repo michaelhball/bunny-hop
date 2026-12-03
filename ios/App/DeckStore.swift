@@ -1,0 +1,374 @@
+import Foundation
+import Combine
+import CryptoKit
+import ImageIO
+import UIKit
+
+@MainActor
+final class DeckStore: ObservableObject {
+    @Published private(set) var layout: DeckLayout
+    @Published private(set) var snapshot = DeckSnapshot()
+    @Published private(set) var connected = false
+    @Published private(set) var host: String?
+    @Published private(set) var connectionID = 0
+    @Published private(set) var connectionNotice = ""
+    @Published var actionNotice = ""
+
+    private let defaults: UserDefaults
+    private let layoutKey = "dev.bunnyhop.deck.v1"
+    private var mac: MacConnection?
+    private var active = false
+    private var poll: Task<Void, Never>?
+    private var revision = 0
+    private var nextDiscovery = Date.distantPast
+    private var sending = false
+    private var commandEpoch = 0
+    private var changingAddress = false
+    private var pairing = false
+    private let icons = NSCache<NSString, UIImage>()
+    private var iconLoads: [String: Task<UIImage?, Never>] = [:]
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        var saved = defaults.data(forKey: layoutKey).flatMap { try? JSONDecoder().decode(DeckLayout.self, from: $0) } ?? DeckLayout()
+        if !saved.pages.contains(where: { $0.id == saved.selected }) { saved.selected = saved.pages.first?.id }
+        layout = saved
+        do {
+            mac = try MacConnection.saved()
+            host = mac?.host
+        } catch { connectionNotice = error.localizedDescription }
+        icons.countLimit = 64
+    }
+
+    var page: DeckPage? { layout.pages.first { $0.id == layout.selected } }
+    var paired: Bool { host != nil }
+
+    private func persist() {
+        if let data = try? JSONEncoder().encode(layout) { defaults.set(data, forKey: layoutKey) }
+    }
+    func select(_ id: UUID?) {
+        guard layout.selected != id, layout.pages.contains(where: { $0.id == id }) else { return }
+        layout.selected = id; persist(); changedPage()
+    }
+    func addPage(_ name: String, live: Bool) {
+        let page = DeckPage(name: name, live: live)
+        layout.pages.append(page); layout.selected = page.id; persist(); changedPage()
+    }
+    private func changePage(_ id: UUID, _ edit: (inout DeckPage) -> Void) {
+        guard let i = layout.pages.firstIndex(where: { $0.id == id }) else { return }
+        edit(&layout.pages[i]); persist()
+    }
+    func renamePage(_ id: UUID, to value: String) { changePage(id) { $0.name = value } }
+    func setLive(_ id: UUID, _ live: Bool) {
+        changePage(id) { $0.live = live }
+        if id == layout.selected { changedPage() }
+    }
+    func setSource(_ id: UUID, _ source: TmuxSource) {
+        changePage(id) { $0.source = source }
+        if id == layout.selected { changedPage() }
+    }
+    func deletePage(_ id: UUID) {
+        guard let i = layout.pages.firstIndex(where: { $0.id == id }) else { return }
+        layout.pages.remove(at: i)
+        if layout.selected == id {
+            layout.selected = layout.pages.isEmpty ? nil : layout.pages[min(i, layout.pages.count - 1)].id
+            changedPage()
+        }
+        persist()
+    }
+    func addPin(_ pin: DeckPin, to id: UUID) {
+        changePage(id) { if !($0.pins.contains { $0.route == pin.route }) { $0.pins.append(pin) } }
+    }
+    func renamePin(_ pin: UUID, on page: UUID, to name: String) {
+        changePage(page) { value in
+            guard let index = value.pins.firstIndex(where: { $0.id == pin }) else { return }
+            value.pins[index].name = name
+        }
+    }
+    func removePin(_ pin: UUID, from page: UUID) { changePage(page) { $0.pins.removeAll { $0.id == pin } } }
+    private func changedPage() {
+        snapshot = DeckSnapshot(); actionNotice = ""; restartPoll()
+    }
+
+    func setActive(_ value: Bool) {
+        guard value != active else { return }
+        active = value
+        if !value {
+            connected = false; commandEpoch += 1
+            clearQueue()
+        }
+        restartPoll()
+    }
+    func retry() { actionNotice = ""; nextDiscovery = .distantPast; restartPoll() }
+    func changeAddress(_ host: String) async throws {
+        guard let connection = mac else { throw DeckFailure("Pair your Mac to change its address.") }
+        let id = connectionID
+        changingAddress = true; restartPoll()
+        defer { changingAddress = false; restartPoll() }
+        do {
+            let moved = try await connection.relocate(to: host)
+            guard id == connectionID else { throw DeckFailure("The Mac connection changed. Open Settings again.") }
+            mac = moved; self.host = moved.host; connectionNotice = ""; nextDiscovery = .distantPast
+        } catch {
+            if id == connectionID, (error as? MacHTTPError)?.status == 401 { revoked() }
+            throw error
+        }
+    }
+    func pair(_ invite: PairingInvite) async throws {
+        guard !pairing else { throw DeckFailure("Pairing is already in progress.") }
+        // A 401 from the previous pairing must never revoke newly issued credentials.
+        pairing = true; connected = false; connectionID += 1; commandEpoch += 1
+        clearQueue(); restartPoll()
+        defer { pairing = false; restartPoll() }
+        do {
+            let established = try await MacConnection.pair(invite)
+            replace(established)
+        } catch {
+            if let restored = try? MacConnection.saved() { mac = restored; host = restored.host }
+            throw error
+        }
+    }
+    func forget() throws { try MacConnection.forget(); replace(nil) }
+    private func replace(_ connection: MacConnection?) {
+        connectionID += 1; commandEpoch += 1; mac = connection; host = connection?.host
+        clearQueue()
+        for load in iconLoads.values { load.cancel() }
+        iconLoads.removeAll(); icons.removeAllObjects(); snapshot = DeckSnapshot()
+        connected = false; connectionNotice = ""; actionNotice = ""; nextDiscovery = .distantPast
+        restartPoll()
+    }
+    private func revoked() {
+        do { try forget(); connectionNotice = "Disconnected by your Mac. Pair again to reconnect." }
+        catch { replace(nil); connectionNotice = error.localizedDescription }
+    }
+    private func restartPoll() {
+        revision += 1; let version = revision
+        poll?.cancel(); poll = nil
+        guard active, !sending, !changingAddress, !pairing, mac != nil else { return }
+        poll = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.revision == version, let connection = self.mac else { return }
+                let source = self.page?.source ?? TmuxSource()
+                do {
+                    let state = try await self.readState(connection, source)
+                    guard !Task.isCancelled, self.revision == version else { return }
+                    self.apply(state)
+                } catch {
+                    guard !Task.isCancelled, self.revision == version else { return }
+                    if (error as? MacHTTPError)?.status == 401 { self.revoked(); return }
+                    self.connected = false
+                    self.connectionNotice = self.connectionMessage(error)
+                    if self.nextDiscovery <= Date(), !(error is MacHTTPError) {
+                        self.nextDiscovery = Date().addingTimeInterval(30)
+                        do {
+                            let moved = try await connection.relocate()
+                            guard !Task.isCancelled, self.revision == version else { return }
+                            self.mac = moved; self.host = moved.host
+                            continue
+                        } catch {
+                            guard !Task.isCancelled, self.revision == version else { return }
+                            if (error as? MacHTTPError)?.status == 401 { self.revoked(); return }
+                        }
+                    }
+                }
+                do { try await Task.sleep(nanoseconds: self.connected ? 1_500_000_000 : 3_000_000_000) }
+                catch { return }
+            }
+        }
+    }
+    private func connectionMessage(_ error: Error) -> String {
+        guard let error = error as? URLError else { return error.localizedDescription }
+        switch error.code {
+        case .cannotConnectToHost, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet, .timedOut:
+            return "Mac unavailable. Check your local Wi-Fi and that your VPN allows local connections."
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate:
+            return "Couldn’t verify the Mac’s certificate. Check its address or scan a fresh pairing code."
+        default: return error.localizedDescription
+        }
+    }
+    private func readState(_ connection: MacConnection, _ source: TmuxSource) async throws -> DeckSnapshot {
+        let response = try await connection.request("/state", source: source.tab, session: source.wireSession)
+        return try decodePayload(DeckSnapshot.self, response)
+    }
+    private func apply(_ state: DeckSnapshot) {
+        if !connected { connected = true }
+        if !connectionNotice.isEmpty { connectionNotice = "" }
+        let names = state.pinWindows?.map { ($0.pinRoute, $0.name) } ?? state.windows.compactMap { w in w.pinRoute.map { ($0, w.name) } }
+        let byRoute = Dictionary(names, uniquingKeysWith: { first, _ in first })
+        var next = layout
+        var display = state
+        if let i = next.pages.firstIndex(where: { $0.id == next.selected }), next.pages[i].live {
+            let activeKey = state.sessionKey ?? TmuxSource.sessionKey(from: state.windows.first { $0.active }?.pinRoute)
+            if next.pages[i].source.session == nil { next.pages[i].source.session = activeKey }
+            if let wanted = next.pages[i].source.session {
+                display.windows = state.windows.filter { $0.pinRoute == nil || TmuxSource.sessionKey(from: $0.pinRoute) == wanted }
+            }
+        }
+        if snapshot != display { snapshot = display }
+        for i in next.pages.indices {
+            for j in next.pages[i].pins.indices {
+                if let name = byRoute[next.pages[i].pins[j].route], name != next.pages[i].pins[j].name {
+                    next.pages[i].pins[j].name = name
+                }
+            }
+        }
+        if next != layout { layout = next; persist() }
+    }
+    func activity(for pin: DeckPin) -> String? {
+        guard connected, pin.isTmux else { return nil }
+        return snapshot.pinWindows?.first { $0.pinRoute == pin.route }?.claudeStatus ??
+            snapshot.windows.first { $0.pinRoute == pin.route }?.claudeStatus
+    }
+    func request(_ path: String, source: TmuxSource? = nil) async throws -> [String: Any] {
+        guard let connection = mac else { throw DeckFailure("Pair your Mac to continue.") }
+        let id = connectionID
+        do {
+            let result = try await connection.request(path, source: source?.tab, session: source?.wireSession)
+            try Task.checkCancellation()
+            guard id == connectionID else { throw DeckFailure("The Mac connection changed. Open the picker again.") }
+            return result
+        } catch {
+            if id == connectionID, (error as? MacHTTPError)?.status == 401 { revoked() }
+            throw error
+        }
+    }
+    func entries(_ path: String, key: String = "items") async throws -> [MacEntry] {
+        let result = try await request(path)
+        return try decodePayload([MacEntry].self, result[key] ?? NSNull())
+    }
+    func loadWindows(_ source: TmuxSource) async throws -> DeckSnapshot {
+        try decodePayload(DeckSnapshot.self, await request("/state", source: source))
+    }
+    func tap(_ route: String, source: TmuxSource? = nil) {
+        // Enqueue synchronously on tap so an immediate Dictate follows the window hop.
+        guard active, connected else { actionNotice = "Reconnect to your Mac and try again."; return }
+        let epoch = commandEpoch
+        enqueue(route, source: source, name: nil) { [weak self] result in
+            guard self?.commandEpoch == epoch else { return }
+            if case .failure(let failure) = result { self?.actionNotice = failure.localizedDescription }
+        }
+    }
+    func renameWindow(_ route: String, to name: String, source: TmuxSource) async throws {
+        guard !name.isEmpty, name.unicodeScalars.count <= 128 else { throw DeckFailure("Use between 1 and 128 characters.") }
+        guard TmuxSource.sessionKey(from: route) != nil else { throw DeckFailure("Update bunny hop on your Mac to confirm which window you’re renaming.") }
+        guard active, connected else { throw DeckFailure("Reconnect to your Mac and try again.") }
+        try await withCheckedThrowingContinuation { (end: CheckedContinuation<Void, Error>) in
+            enqueue(route + "/rename", source: source, name: name) { end.resume(with: $0) }
+        }
+    }
+    private struct QueuedCommand {
+        let route: String
+        let source: TmuxSource?
+        let name: String?
+        let finish: (Result<Void, Error>) -> Void
+    }
+    private var pending: [QueuedCommand] = []
+    private func enqueue(_ route: String, source: TmuxSource?, name: String?, finish: @escaping (Result<Void, Error>) -> Void) {
+        actionNotice = ""
+        pending.append(QueuedCommand(route: route, source: source, name: name, finish: finish))
+        if !sending {
+            sending = true; restartPoll()
+            Task { await drain() }
+        }
+    }
+    private func clearQueue() {
+        let discarded = pending; pending.removeAll()
+        discarded.forEach { $0.finish(.failure(DeckFailure("The request was interrupted. Try again."))) }
+    }
+    private func drain() async {
+        defer { sending = false; restartPoll() }
+        while active, let connection = mac, !pending.isEmpty {
+            let command = pending.removeFirst(), epoch = commandEpoch
+            do {
+                let reply = try await connection.request(command.route, post: true, source: command.source?.tab,
+                                                         session: command.source?.wireSession, body: command.name.map { ["name": $0] })
+                guard epoch == commandEpoch, active else { throw DeckFailure("The connection changed during the request.") }
+                if let expected = command.name {
+                    let route = String(command.route.dropLast("/rename".count))
+                    var observed = reply["name"] as? String
+                    if observed == nil {
+                        let confirmed = try await readState(connection, command.source ?? TmuxSource())
+                        observed = confirmed.windows.first { $0.id == route }?.name ?? confirmed.pinWindows?.first { $0.pinRoute == route }?.name
+                    }
+                    guard epoch == commandEpoch, observed == expected else { throw DeckFailure("Couldn’t confirm the window name. Try again.") }
+                }
+                command.finish(.success(()))
+            } catch {
+                guard epoch == commandEpoch else { command.finish(.failure(error)); continue }
+                // In particular, don't start dictation in the previous app after a failed hop.
+                clearQueue()
+                command.finish(.failure(error))
+                if (error as? MacHTTPError)?.status == 401 { revoked() }
+                if !(error is MacHTTPError) { connected = false; connectionNotice = connectionMessage(error) }
+                return
+            }
+        }
+    }
+
+    func icon(for app: String) async -> UIImage? {
+        guard let connection = mac else { return nil }
+        if let image = icons.object(forKey: app as NSString) { return image }
+        let id = connectionID
+        let files = MacIconFiles.shared, fingerprint = connection.identityFingerprint
+        if !connected {
+            guard let data = await files.read(app, fingerprint: fingerprint), id == connectionID, let image = Self.decodeIcon(data) else { return nil }
+            icons.setObject(image, forKey: app as NSString); return image
+        }
+        if let load = iconLoads[app] {
+            let image = await load.value
+            return id == connectionID ? image : nil
+        }
+        let load = Task { () -> UIImage? in
+            if let data = await files.read(app, fingerprint: fingerprint), let image = Self.decodeIcon(data) { return image }
+            guard !Task.isCancelled else { return nil }
+            guard let result = try? await connection.request("/icons/" + app), let png = result["png"] as? String,
+                  png.utf8.count <= 90_000, let bytes = Data(base64Encoded: png), let image = Self.decodeIcon(bytes) else { return nil }
+            await files.write(bytes, app: app, fingerprint: fingerprint)
+            return image
+        }
+        iconLoads[app] = load
+        let image = await load.value
+        guard id == connectionID else { return nil }
+        iconLoads[app] = nil
+        if let image { icons.setObject(image, forKey: app as NSString) }
+        return image
+    }
+    private static func decodeIcon(_ bytes: Data) -> UIImage? {
+        guard bytes.count <= 65_536,
+              let src = CGImageSourceCreateWithData(bytes as CFData, nil), CGImageSourceGetType(src) as String? == "public.png",
+              let spec = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+              spec[kCGImagePropertyPixelWidth] as? Int == 96, spec[kCGImagePropertyPixelHeight] as? Int == 96,
+              let image = CGImageSourceCreateImageAtIndex(src, 0, nil) else { return nil }
+        return UIImage(cgImage: image)
+    }
+}
+
+private actor MacIconFiles {
+    static let shared = MacIconFiles()
+    private let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("MacIcons", isDirectory: true)
+    private func file(_ app: String, _ fingerprint: String) -> URL? {
+        let digest = SHA256.hash(data: Data((fingerprint + "/" + app).utf8))
+        return directory?.appendingPathComponent(digest.map { String(format: "%02x", $0) }.joined())
+    }
+    func read(_ app: String, fingerprint: String) -> Data? {
+        guard let url = file(app, fingerprint), let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+              (1...65_536).contains(size) else { return nil }
+        return try? Data(contentsOf: url)
+    }
+    func write(_ data: Data, app: String, fingerprint: String) {
+        guard let directory, let url = file(app, fingerprint) else { return }
+        let manager = FileManager.default
+        do {
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try data.write(to: url, options: [.atomic, .completeFileProtection])
+            let files = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey], options: .skipsHiddenFiles)
+            if files.count > 96 {
+                let oldest = files.sorted {
+                    ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) <
+                    ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+                }
+                for stale in oldest.prefix(files.count - 96) { try? manager.removeItem(at: stale) }
+            }
+        } catch { /* The in-memory icon is still available when disk caching is unavailable. */ }
+    }
+}
