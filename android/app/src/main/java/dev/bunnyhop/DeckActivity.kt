@@ -510,7 +510,7 @@ class DeckActivity : Activity() {
         load("/tabs") { result ->
             val tabs = result.getJSONArray("tabs").objects().filter { it.optBoolean("tmux") }
             val ids = listOf("") + tabs.map { it.string("id") }
-            val labels = listOf("Automatic (single tmux client)") + tabs.map(::tabLabel)
+            val labels = listOf("Automatic (single tmux client)") + tabs.map(::tmuxClientLabel)
             AlertDialog.Builder(this).setTitle("Tab running tmux")
                 .setSingleChoiceItems(labels.toTypedArray(), ids.indexOf(source)) { dialog, index ->
                     dialog.dismiss(); source = ids[index]
@@ -629,6 +629,13 @@ class DeckActivity : Activity() {
     }
 
     private fun tabLabel(tab: JSONObject) = tab.string("name") + " · " + tab.string("location")
+    private fun tmuxClientLabel(tab: JSONObject): String {
+        val sessionName = tab.opt("sessionName") as? String
+        val location = (tab.opt("location") as? String).orEmpty()
+        if (sessionName.isNullOrBlank()) return location.ifBlank { "iTerm tab" }
+        return if (location.isBlank()) sessionName else "$sessionName · $location"
+    }
+
     private fun add(target: Int, name: String, kind: String, route: String) {
         deck.addPin(target, pin(name, kind, route)); showPage(target)
     }

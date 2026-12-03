@@ -260,13 +260,41 @@ def run():
                 tap("Studio", hold=True)
                 tap("Show live tmux windows")
                 wait_for_text("First, work · window 0")
-                # Exercise the live page's inline selection without opening Setup.
-                source_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-                deck.discover_tabs.return_value = {"tabs": [dict(id=source_id, tmux=True, name="QA client", location="Window 1")]}
+                # Both iTerm clients are attached to a session that was renamed after launch.
+                source_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+                tabs = [dict(id="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", tmux=True, name="tmux new -s old",
+                             sessionName="QA work", location="Window 1 · Tab 1"),
+                        dict(id=source_id, tmux=True, name="tmux attach", sessionName="QA work", location="Window 2 · Tab 3")]
+                deck.discover_tabs.return_value = {"tabs": tabs}
                 deck.state.side_effect = lambda selected=None: ({"windows": [], "needsTmuxClient": True,
                     "notice": "Multiple tmux clients are attached."} if not selected else {"windows": windows, "notice": ""})
                 tap("Choose tmux client")
-                tap("QA client · Window 1")
+                automatic = "Automatic (single tmux client)"
+                assert wait_for_text(automatic).get("checked") == "true"
+                wait_for_text("QA work · Window 1 · Tab 1")
+                screenshot("tmux-client-picker")
+                tap("QA work · Window 2 · Tab 3")
+                wait_for_text("First, work · window 0")
+                deck.state.assert_any_call(source_id)
+
+                tap("Add a button")
+                tap("iTerm tab")
+                tap("tmux attach · Window 2 · Tab 3")
+                wait_for_text("tmux attach, iTerm tab")
+
+                # Older companions supply a tab title and location without a session name.
+                # Reordering the list must keep the selection on the same client ID.
+                for tab in tabs:
+                    del tab["sessionName"]
+                tabs.reverse()
+                tap("Setup")
+                tap("Choose tmux tab")
+                assert wait_for_text("Window 2 · Tab 3").get("checked") == "true"
+                wait_for_text("Window 1 · Tab 1")
+                tap(automatic)
+                tap("Choose tmux client")
+                assert wait_for_text(automatic).get("checked") == "true"
+                tap("Window 2 · Tab 3")
                 wait_for_text("First, work · window 0")
                 server.unavailable = True
                 wait_for_text("Retry")
