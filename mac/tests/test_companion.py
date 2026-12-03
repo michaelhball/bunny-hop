@@ -13,6 +13,18 @@ from mac.bunny_hop import Deck
 
 
 class WirelessPairingTest(unittest.TestCase):
+    def test_usb_pairing_without_a_network_route(self):
+        with patch.object(companion.socket, "socket") as socket:
+            socket.return_value.__enter__.return_value.connect.side_effect = OSError("No route")
+            self.assertEqual(companion.address(), "127.0.0.1")
+
+    def test_tls12_compatibility_offers_forward_secret_aead_only(self):
+        with tempfile.TemporaryDirectory() as temp:
+            ctx, _ = companion.identity(Path(temp))
+            compatibility = [c for c in ctx.get_ciphers() if c["protocol"] == "TLSv1.2"]
+            self.assertTrue(compatibility)
+            self.assertTrue(all(c["aead"] and c["kea"] == "kx-ecdhe" for c in compatibility))
+
     def test_pair_replay_rotate_revoke_and_authenticate(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)

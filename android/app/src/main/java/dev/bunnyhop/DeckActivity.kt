@@ -192,7 +192,7 @@ class DeckActivity : Activity() {
         }.setNegativeButton("Cancel", null).show()
     }
     private fun openSetup() {
-        val choices = mutableListOf("Add a button", "Choose tmux tab", "New page", "Pair Mac")
+        val choices = mutableListOf("Add a button", "Choose tmux tab", "New page", "Pair Mac", "Connection details")
         if (page > 0) { choices.add("Rename page"); if (deck.count > 1) choices.add("Delete page") }
         menu("Setup", choices) { index -> when (choices[index]) {
             "Add a button" -> addMenu()
@@ -205,6 +205,9 @@ class DeckActivity : Activity() {
                 }
             }
             "New page" -> input("Name this page") { deck.add(it); showPage(deck.count) }
+            "Connection details" -> mac?.let {
+                message("Connection details", "${it.transport}\n${it.cipherSuite ?: "Waiting for a secure connection"}")
+            }
             "Rename page" -> input("Rename page", deck.title(page)) { deck.rename(page, it); showPage(page) }
             "Delete page" -> AlertDialog.Builder(this).setTitle("Delete " + deck.title(page) + "?")
                 .setMessage("This removes the page and its buttons.").setNegativeButton("Cancel", null)
@@ -287,18 +290,14 @@ class DeckActivity : Activity() {
     }
 
     private fun pairingMenu() {
-        menu("Pair Mac", listOf("Scan Mac QR code", "Paste pairing link", "Development USB code")) { i ->
+        menu("Pair Mac", listOf("Scan Mac QR code", "Paste pairing link")) { i ->
             when (i) {
                 0 -> startActivityForResult(Intent(this, CaptureActivity::class.java).apply {
                     action = "com.google.zxing.client.android.SCAN"
                     putExtra("SCAN_FORMATS", "QR_CODE")
                     putExtra("PROMPT_MESSAGE", "Scan the QR code in the bunny hop Mac menu")
                 }, 7)
-                1 -> input("Paste Mac pairing link") { confirmPair(it) }
-                else -> input("Code shown by development bridge") {
-                    prefs.edit().remove("pairedMac").putString("code", it.lowercase()).apply()
-                    useConnection(MacConnection.restore(prefs))
-                }
+                else -> input("Paste Mac pairing link") { confirmPair(it) }
             }
         }
     }
@@ -310,13 +309,23 @@ class DeckActivity : Activity() {
     private fun confirmPair(link: String) {
         val pairing = runCatching { Pairing.parse(link) }.getOrNull()
         if (pairing == null) { message("Invalid pairing code", "Use the QR code from the bunny hop menu on your Mac."); return }
-        AlertDialog.Builder(this).setTitle("Pair with Mac?").setMessage("Connect to ${pairing.host} on your local network.")
-            .setPositiveButton("Pair") { _, _ ->
-                config.execute {
-                    val result = runCatching { MacConnection.pair(pairing, prefs) }
-                    ui.post { if (!isDestroyed) result.fold(::useConnection) { message("Pairing failed", errorText(it)) } }
-                }
-            }.setNegativeButton("Cancel", null).show()
+        val dialog = AlertDialog.Builder(this).setTitle("Pair with Mac?")
+            .setNeutralButton("USB") { _, _ -> pair(pairing.overUsb()) }
+            .setNegativeButton("Cancel", null)
+        val usbHelp = "USB uses a cable with port forwarding set up on the Mac."
+        if (pairing.host == "127.0.0.1") {
+            dialog.setMessage(usbHelp)
+        } else {
+            dialog.setMessage("Wi-Fi connects to ${pairing.host}. $usbHelp")
+            dialog.setPositiveButton("Wi-Fi") { _, _ -> pair(pairing) }
+        }
+        dialog.show()
+    }
+    private fun pair(pairing: Pairing) {
+        config.execute {
+            val result = runCatching { MacConnection.pair(pairing, prefs) }
+            ui.post { if (!isDestroyed) result.fold(::useConnection) { message("Pairing failed", errorText(it)) } }
+        }
     }
     private fun useConnection(connection: MacConnection?) {
         generation++; pending.clear(); controls(false); mac = connection

@@ -7,7 +7,6 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONObject
 import java.io.IOException
-import java.net.HttpURLConnection
 import java.net.URL
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -24,6 +23,8 @@ import javax.net.ssl.X509TrustManager
 class MacError(message: String) : IOException(message)
 
 data class Pairing(val host: String, val port: Int, val fingerprint: String, val invite: String) {
+    fun overUsb() = copy(host = "127.0.0.1")
+
     companion object {
         fun parse(input: String): Pairing {
             val uri = URI(input.trim())
@@ -44,8 +45,12 @@ data class Pairing(val host: String, val port: Int, val fingerprint: String, val
     }
 }
 
-class MacConnection(private val url: String, private val token: String, fingerprint: String = "") {
-    private val sockets = if (fingerprint.isEmpty()) null else {
+class MacConnection private constructor(private val url: String, private val token: String, fingerprint: String) {
+    val transport = if (URL(url).host == "127.0.0.1") "USB" else "Wi-Fi"
+    @Volatile var cipherSuite: String? = null
+        private set
+    private val sockets = run {
+        require(URL(url).protocol == "https" && fingerprint.matches(Regex("[a-f0-9]{64}")))
         val expected = fingerprint.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
@@ -62,13 +67,11 @@ class MacConnection(private val url: String, private val token: String, fingerpr
     }
 
     fun request(path: String, post: Boolean = false, source: String = ""): JSONObject {
-        val conn = URL(url + path).openConnection() as HttpURLConnection
+        val conn = URL(url + path).openConnection() as HttpsURLConnection
         try {
-            if (conn is HttpsURLConnection) {
-                conn.sslSocketFactory = requireNotNull(sockets)
-                // TLS authenticates the exact leaf certificate from the locally scanned QR.
-                conn.setHostnameVerifier { host, _ -> host == conn.url.host }
-            }
+            conn.sslSocketFactory = sockets
+            // TLS authenticates the exact leaf certificate from the locally scanned QR.
+            conn.setHostnameVerifier { host, _ -> host == conn.url.host }
             conn.connectTimeout = 3000
             conn.readTimeout = if (!post && path.startsWith("/apps/")) 50000 else 8000
             conn.instanceFollowRedirects = false
@@ -81,6 +84,7 @@ class MacConnection(private val url: String, private val token: String, fingerpr
                 conn.outputStream.close()
             }
             val status = conn.responseCode
+            cipherSuite = conn.cipherSuite
             val stream = if (status == 200) conn.inputStream else conn.errorStream
             val result = stream?.bufferedReader()?.use { JSONObject(it.readText()) }
                 ?: throw MacError("Mac returned HTTP $status")
@@ -110,9 +114,8 @@ class MacConnection(private val url: String, private val token: String, fingerpr
             return MacConnection(url, token, p.fingerprint)
         }
         fun restore(prefs: SharedPreferences): MacConnection? {
-            val encrypted = prefs.getString("pairedMac", null)
-            if (encrypted == null) return prefs.getString("code", null)?.takeIf { it.isNotBlank() }
-                ?.let { MacConnection("http://127.0.0.1:47831", it) }
+            if (prefs.contains("code")) prefs.edit().remove("code").apply()
+            val encrypted = prefs.getString("pairedMac", null) ?: return null
             return runCatching {
                 val bytes = Base64.decode(encrypted, Base64.NO_WRAP)
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")

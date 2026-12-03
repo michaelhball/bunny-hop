@@ -13,6 +13,8 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
     private var panel: NSWindow?
     private var expiry: Timer?
     private var displayedLink: String?
+    private var needsInitialPairingCheck = true
+    private var pairingRequested = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item.button?.image = NSImage(systemSymbolName: "hare.fill", accessibilityDescription: "bunny hop")
@@ -61,15 +63,36 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
             guard let json = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
             if let count = json["devices"] as? Int {
                 state.title = count == 0 ? "Ready to pair" : "Ready · \(count) paired"
+                if needsInitialPairingCheck {
+                    needsInitialPairingCheck = false
+                    if count == 0 { pair() }
+                }
             }
             if json["paired"] as? Bool == true { panel?.close() }
-            if let error = json["error"] as? String { state.title = error }
-            if let link = json["link"] as? String { showPairing(link) }
+            if let error = json["error"] as? String {
+                pairingRequested = false
+                state.title = error
+            }
+            if let link = json["link"] as? String {
+                pairingRequested = false
+                showPairing(link)
+            }
         }
     }
 
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        pair()
+        return true
+    }
+
     @objc func pair() {
-        panel?.close()
+        if let panel {
+            NSApp.activate(ignoringOtherApps: true)
+            panel.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard bridge.isRunning, !pairingRequested else { return }
+        pairingRequested = true
         send("pair")
     }
     private func showPairing(_ link: String) {
@@ -84,7 +107,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         image.layer?.backgroundColor = NSColor.white.cgColor
         let title = NSTextField(labelWithString: "Pair your phone")
         title.font = .systemFont(ofSize: 24, weight: .semibold)
-        let hint = NSTextField(wrappingLabelWithString: "On the same Wi-Fi, open bunny hop on Android and tap Scan Mac QR code. This code works once and expires in 3 minutes.")
+        let hint = NSTextField(wrappingLabelWithString: "Open bunny hop on Android and tap Scan Mac QR code. Choose Wi-Fi on the same network or USB with port forwarding. This code works once and expires in 3 minutes.")
         hint.preferredMaxLayoutWidth = 300
         displayedLink = link
         let copy = NSButton(title: "Copy pairing link", target: self, action: #selector(copyLink))

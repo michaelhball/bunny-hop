@@ -1,11 +1,8 @@
 #!/usr/bin/env python3
 """Local Mac bridge for the Bunny Hop Android remote."""
-import argparse
 import hmac
 import json
-import os
 import re
-import secrets
 import subprocess
 from pathlib import Path
 from threading import Lock
@@ -18,7 +15,6 @@ else:
     import conversations
     from iterm_focus import ItermFocus, ScriptWorker
 
-PORT = 47831
 TARGET = re.compile(r"\$\d+:@\d+")
 ITERM_SCRIPT = str(Path(__file__).with_name("iterm.js"))
 SESSION_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
@@ -66,7 +62,7 @@ class Deck:
             return next(iter(clients))
         if not clients:
             raise ValueError("Attach a tmux client on the Mac.")
-        raise ValueError("Choose the tmux tab in Setup, or start the bridge with --client TTY.")
+        raise ValueError("Multiple tmux clients are attached. Choose the tmux tab in Setup.")
 
     def discover_tabs(self):
         rows = json.loads(run("osascript", "-l", "JavaScript", ITERM_SCRIPT))
@@ -260,22 +256,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    terminals = {"iTerm.app": "iTerm", "WezTerm": "WezTerm", "ghostty": "Ghostty",
-                 "vscode": "Visual Studio Code", "WarpTerminal": "Warp"}
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--client", help="tmux client TTY (required with multiple attached clients)")
-    parser.add_argument("--terminal", default=terminals.get(os.getenv("TERM_PROGRAM"), "Terminal"))
-    parser.add_argument("--browser", help="browser application name (default: macOS default browser)")
-    args = parser.parse_args()
-    with ThreadingHTTPServer(("127.0.0.1", PORT), Handler) as server:
-        server.deck = Deck(args.client, args.terminal, args.browser)
-        code = secrets.token_hex(6)
-        server.authorization = ("Bearer " + code).encode()
-        print(f"Bunny Hop pairing code: {code}\nTerminal: {args.terminal}\nListening on localhost:{PORT}", flush=True)
-        try:
-            server.serve_forever()
-        except KeyboardInterrupt:
-            pass
-        finally:
-            server.deck.focus.close()
-            server.deck.mac_apps.close()
+    raise SystemExit("Open the bunny hop Mac companion to pair with your phone.")

@@ -124,6 +124,7 @@ def identity(root):
             atomic_write(identity_file, crt.read_bytes() + key.read_bytes())
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.set_ciphers("ECDHE+AESGCM:ECDHE+CHACHA20")
     context.load_cert_chain(identity_file)
     cert = identity_file.read_text().split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----"
     return context, hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert)).hexdigest()
@@ -132,7 +133,10 @@ def identity(root):
 def address():
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         # Route lookup only. No packets are sent.
-        probe.connect(("192.0.2.1", 9))
+        try:
+            probe.connect(("192.0.2.1", 9))
+        except OSError:
+            return "127.0.0.1"  # USB forwarding also works on an offline Mac.
         return probe.getsockname()[0]
 
 
