@@ -74,8 +74,9 @@ def run():
                    for i, name in enumerate(["First", "Second"])]
         deck.state.return_value = {"notice": "", "windows": windows}
         deck.action_lock = threading.Lock()
-        def rename(target, name, source):
+        def rename(target, name, source, expected_server=None):
             assert target == "$0:@1" and source is None
+            assert expected_server in (None, "42-100")
             windows[1]["name"] = name
         deck.rename_window.side_effect = rename
         apps = [{"id": "com.brave.Browser", "name": "Brave Browser", "running": True}]
@@ -152,6 +153,11 @@ def run():
                 tap("tmux window")
                 tap("Research · work · window 1")
                 tap("Research, tmux window")
+                tap("Research, tmux window", hold=True)
+                tap("Rename tmux window")
+                save_text("Research", "Analysis")
+                wait_for_text("Analysis, tmux window")
+                deck.rename_window.assert_called_with("$0:@1", "Analysis", None, "42-100")
                 tap("Work", hold=True)
                 tap("Rename page")
                 save_text("Work", "Studio")
@@ -173,7 +179,7 @@ def run():
                 wait_for_text("Connected to Mac")
                 wait_for_text("Notes, Mac app")
                 tap("Studio")
-                wait_for_text("Research, tmux window")
+                wait_for_text("Analysis, tmux window")
                 wait_for_text("First, work · window 0")
                 devices.revoke()
                 wait_for_text("Disconnected by Mac. Pair again to reconnect.")

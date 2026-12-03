@@ -60,6 +60,8 @@ class BridgeTest(unittest.TestCase):
         with patch.object(self.server.deck, "rename_window") as rename:
             self.assertEqual(self.send("POST", route, body=data, headers=headers)[0], 200)
             rename.assert_called_once_with("$1:@2", "資料 · bunny 🐇", None)
+            self.assertEqual(self.send("POST", "/tmux/41-100/$1:@2/rename", body=data, headers=headers)[0], 200)
+            rename.assert_called_with("$1:@2", "資料 · bunny 🐇", None, "41-100")
             rename.reset_mock()
             self.assertEqual(self.send("POST", route, "wrong", body=data, headers=headers)[0], 401)
             for path, body in [(route, b"{}"), (route, b"[]"), (route, b"x" * 2049), ("/mic", data)]:

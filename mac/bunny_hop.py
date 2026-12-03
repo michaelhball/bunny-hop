@@ -21,6 +21,7 @@ RENAME = re.compile(r"/window/(" + TARGET.pattern + r")/rename")
 TMUX_SERVER = "#{pid}-#{start_time}"
 INSTANCE = re.compile(r"[0-9]+-[0-9]+")
 PINNED_WINDOW = re.compile(r"/tmux/(" + INSTANCE.pattern + ")/(" + TARGET.pattern + ")")
+PINNED_RENAME = re.compile(PINNED_WINDOW.pattern + "/rename")
 ITERM_SCRIPT = str(Path(__file__).with_name("iterm.js"))
 SESSION_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 APPS = {"slack": "com.tinyspeck.slackmacgap", "codex": "com.openai.codex"}
@@ -183,11 +184,11 @@ class Deck:
             client = self.choose_client(clients)
         return client, clients[client][1]
 
-    def rename_window(self, target, name, source=None):
+    def rename_window(self, target, name, source=None, expected_server=None):
         if (not TARGET.fullmatch(target) or not isinstance(name, str) or not name.strip()
                 or len(name) > 128 or any(unicodedata.category(c) in {"Cc", "Cs", "Zl", "Zp"} for c in name)):
             raise ValueError("Use a single-line window name of 1–128 characters.")
-        self.window_client(target, source)
+        self.window_client(target, source, expected_server)
         # rename-window expands tmux formats. Its command parser also treats a
         # final semicolon as a separator, even when passed in a separate argv.
         literal = name.replace("#", "##")
@@ -252,7 +253,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             self.close_connection = True
             return self.reply(401, {"error": "Check the pairing code shown on the Mac."})
-        rename = RENAME.fullmatch(self.path) if post else None
+        pinned = PINNED_RENAME.fullmatch(self.path) if post else None
+        rename = pinned or (RENAME.fullmatch(self.path) if post else None)
         lengths = self.headers.get_all("Content-Length", [])
         length = lengths[0] if lengths else "0"
         if ("Transfer-Encoding" in self.headers or len(lengths) > 1 or not re.fullmatch(r"[0-9]{1,4}", length)
@@ -278,7 +280,9 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Invalid tmux source")
             if post:
                 with self.server.deck.action_lock:
-                    if rename:
+                    if pinned:
+                        self.server.deck.rename_window(pinned[2], data["name"], source, pinned[1])
+                    elif rename:
                         self.server.deck.rename_window(rename[1], data["name"], source)
                     else:
                         self.server.deck.action(self.path, source)

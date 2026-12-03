@@ -227,13 +227,7 @@ class DeckActivity : Activity() {
             addView(title); addView(detail)
             setOnClickListener { action("/window/$target") }
             setOnLongClickListener {
-                val session = generation
-                input("Rename tmux window", name) { value ->
-                    if (session == generation && value != name) {
-                        action("/window/$target/rename", JSONObject().put("name", value))
-                    }
-                }
-                true
+                renameWindow("/window/$target", name); true
             }
         }
         fun update(window: JSONObject) {
@@ -437,11 +431,20 @@ class DeckActivity : Activity() {
     private fun add(target: Int, name: String, kind: String, route: String) {
         deck.addPin(target, pin(name, kind, route)); showPage(target)
     }
+    private fun renameWindow(route: String, name: String) {
+        val session = generation
+        input("Rename tmux window", name) { value ->
+            if (session == generation && value != name) action("$route/rename", JSONObject().put("name", value))
+        }
+    }
     private fun editPin(index: Int) {
         val entries = deck.pins(page)
         val entry = entries.getJSONObject(index)
-        menu(entry.string("label"), listOf("Rename", "Remove button")) { i ->
-            if (i == 0) input("Button name", entry.string("label")) {
+        val route = entry.string("route")
+        val tmux = route.startsWith("/tmux/")
+        menu(entry.string("label"), listOf(if (tmux) "Rename tmux window" else "Rename", "Remove button")) { i ->
+            if (i == 0 && tmux) renameWindow(route, entry.string("label"))
+            else if (i == 0) input("Button name", entry.string("label")) {
                 entry.put("label", it); deck.save(); renderPins()
             } else { entries.remove(index); deck.save(); renderPins() }
         }
@@ -572,6 +575,7 @@ class DeckActivity : Activity() {
                 windowTiles.clear(); tiles.associateByTo(windowTiles) { it.target }
                 layoutLiveWindows()
             }
+            if (deck.updateWindowNames(entries)) renderPins()
         }
         if (!connected) renderPins()
         controls(true)

@@ -52,6 +52,16 @@ class DeckPages(private val prefs: SharedPreferences) {
             pins(page).put(entry); save()
         }
     }
+    fun updateWindowNames(windows: List<JSONObject>): Boolean {
+        val names = windows.filter { it.has("pinRoute") }.associate { it.string("pinRoute") to it.string("name") }
+        var changed = false
+        for (page in 0 until count) for (entry in pins(page).objects()) {
+            val name = names[entry.string("route")] ?: continue
+            if (name != entry.string("label")) { entry.put("label", name); changed = true }
+        }
+        if (changed) save()
+        return changed
+    }
     fun save() {
         prefs.edit().putInt("layoutVersion", 2).putString("deckPages", pages.toString())
             .remove("pins").remove("tmuxPins").apply()
