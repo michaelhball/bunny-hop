@@ -86,6 +86,19 @@ class Deck:
             raise ValueError("Choose the tmux tab again in Setup.")
         return tab
 
+    def iterm_source(self, tty, identity):
+        def match():
+            return next((tab["id"] for tab in (self.tabs or {}).values()
+                         if tab["tty"] == tty and tab["client"] == identity), None)
+
+        source = match()
+        if not source:
+            self.discover_tabs()
+            source = match()
+        if not source:
+            raise ValueError("No matching iTerm tab. Choose the tab running tmux in Setup.")
+        return source
+
     def focus_tab(self, source):
         if not SESSION_ID.fullmatch(source):
             raise ValueError("Invalid iTerm session")
@@ -146,14 +159,15 @@ class Deck:
             target = path[8:]
             if source:
                 tab = self.source_tab(source, clients)
-                client = self.focus_tab(source)
-                if client != tab["tty"]:
-                    raise ValueError("The chosen terminal changed. Open Setup.")
-                active = clients[client][0]
-                if not active or active.split(":")[0] != target.split(":")[0]:
+                client = tab["tty"]
+                if clients[client][0].split(":")[0] != target.split(":")[0]:
                     raise ValueError("The tmux session changed. Refresh and try again.")
             else:
                 client = self.choose_client(clients)
+                if self.terminal.lower() in {"iterm", "iterm2", "iterm.app", "iterm2.app"}:
+                    source = self.iterm_source(client, clients[client][1])
+            if source and self.focus_tab(source) != client:
+                raise ValueError("The chosen terminal changed. Open Setup.")
             run("tmux", "switch-client", "-c", client, "-t", target)
             if not source:
                 self.activate("terminal")

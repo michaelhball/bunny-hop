@@ -71,3 +71,13 @@ class BridgeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Choose"):
             deck.action("/window/$1:@1", "old")
         self.assertEqual(run.call_count, 1)
+
+    @patch.object(bridge, "run")
+    def test_single_iterm_client_finds_host_tab_without_setup(self, run):
+        deck = bridge.Deck(None, "iTerm", None)
+        deck.tabs = {"asession": {"id": "asession", "tty": "/dev/test", "client": "42/7"}}
+        run.return_value = "/dev/test\t$1:@1\t42/7"
+        with patch.object(deck, "focus_tab", return_value="/dev/test") as focus:
+            deck.action("/window/$1:@2")
+        focus.assert_called_once_with("asession")
+        run.assert_called_with("tmux", "switch-client", "-c", "/dev/test", "-t", "$1:@2")
