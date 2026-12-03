@@ -1,5 +1,6 @@
 """Exercise certificate-pinned local-network pairing on the Linux CI emulator."""
 import shlex
+import re
 import tempfile
 import threading
 from pathlib import Path
@@ -36,7 +37,17 @@ def run():
         context, fingerprint = companion.identity(directory)
         devices = companion.Devices(directory / "phones")
         deck = Mock()
-        deck.state.return_value = {"notice": "", "windows": []}
+        windows = [dict(target=f"$0:@{i}", name=name, detail=f"work · window {i}", active=i == 0)
+                   for i, name in enumerate(["First", "Second"])]
+        deck.state.return_value = {"notice": "", "windows": windows}
+        deck.action_lock = threading.Lock()
+        def rename(target, name, source):
+            assert target == "$0:@1" and source is None
+            windows[1]["name"] = name
+        deck.rename_window.side_effect = rename
+        apps = [{"id": "com.brave.Browser", "name": "Brave Browser", "running": True}]
+        deck.mac_target.side_effect = lambda path, listing: {"items": list(apps)}
+        deck.mac_apps.call.return_value = {"png": ""}
         with EmulatorLANServer(("127.0.0.1", 0), context, devices, deck) as server:
             server.RequestHandlerClass = PairingHandler
             port = server.server_port
@@ -60,12 +71,55 @@ def run():
                 wait_for_text("Local network\n" + cipher)
                 tap("OK")
 
+                first = wait_for_text("First, work · window 0")
+                second = wait_for_text("Second, work · window 1")
+                bounds = lambda n: list(map(int, re.findall(r"\d+", n.get("bounds"))))
+                assert bounds(first)[1] == bounds(second)[1] and bounds(first)[0] < bounds(second)[0]
+                tap("Second, work · window 1", hold=True)
+                adb("shell", "input", "text", "Research")
+                tap("Save")
+                wait_for_text("Research, work · window 1")
+                deck.rename_window.assert_called_once_with("$0:@1", "Research", None)
+                deck.action.assert_not_called()
+
+                tap("Add a button")
+                tap("Mac app or window")
+                wait_for_text("Brave Browser")
+                apps[:] = [{"id": "org.example.notes", "name": "Notes", "running": True}]
+                tap("Refresh")
+                tap("Notes")
+                tap("Pin whole app")
+                wait_for_text("Notes, Mac app")
+                closed = "This app is closed. Open it on your Mac to use this button."
+                deck.action.side_effect = ValueError(closed)
+                tap("Notes, Mac app")
+                wait_for_text(closed)
+                # The shortcut remains available and another action can follow.
+                deck.action.side_effect = None
+                tap("First, work · window 0")
+                wait_for_text("Notes, Mac app")
+                assert any(call.args[0] == "/apps/org.example.notes" for call in deck.action.call_args_list)
+
+                tap("Work", hold=True)
+                tap("Rename page")
+                adb("shell", "input", "text", "Studio")
+                tap("Save")
+                wait_for_text("Studio")
+                tap("Add a page")
+                adb("shell", "input", "text", "Tiny")
+                tap("Save")
+                tap("Tiny", hold=True)
+                tap("Delete page")
+                tap("Delete")
+                tap("tmux")
                 adb("shell", "am", "force-stop", "dev.bunnyhop")
                 adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
                 wait_for_text("Connected to Mac")
+                wait_for_text("Notes, Mac app")
                 devices.revoke()
-                wait_for_text("Check the pairing code shown on the Mac.")
-                print(f"LAN paired with {version} / {cipher}, verified the pin, reconnected, and honored revocation.")
+                wait_for_text("Disconnected by Mac. Pair again to reconnect.")
+                wait_for_text("Pair Mac")
+                print(f"Verified the deck, app picker refresh, window and page edits, and disconnect over {version} / {cipher}.")
             finally:
                 server.shutdown()
                 thread.join()

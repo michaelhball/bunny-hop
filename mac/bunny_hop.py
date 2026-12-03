@@ -4,6 +4,7 @@ import hmac
 import json
 import re
 import subprocess
+import unicodedata
 from pathlib import Path
 from threading import Lock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,10 +16,11 @@ else:
     import conversations
     from iterm_focus import ItermFocus, ScriptWorker
 
-TARGET = re.compile(r"\$\d+:@\d+")
+TARGET = re.compile(r"\$[0-9]+:@[0-9]+")
+RENAME = re.compile(r"/window/(" + TARGET.pattern + r")/rename")
 ITERM_SCRIPT = str(Path(__file__).with_name("iterm.js"))
 SESSION_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
-APPS = {"slack": "Slack"}
+APPS = {"slack": "com.tinyspeck.slackmacgap", "codex": "com.openai.codex"}
 CLIENT_FORMAT = "#{client_tty}\t#{session_id}:#{window_id}\t#{client_pid}/#{client_created}"
 WINDOW_FORMAT = "#{session_id}:#{window_id}\t#{session_name}\t#{window_index}\t#{window_name}\t#{pane_current_command}"
 
@@ -132,19 +134,19 @@ class Deck:
         return {"windows": windows, "notice": notice}
 
     def activate(self, key):
-        if key == "codex":
-            run("open", "-b", "com.openai.codex")
+        if key in APPS:
+            self.mac_target("/apps/" + APPS[key])
             return
         if key == "browser" and not self.browser:
             script = """ObjC.import('AppKit');
             var url = $.NSURL.URLWithString('https://example.com');
-            ObjC.unwrap($.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL(url).path)"""
-            name = run("osascript", "-l", "JavaScript", "-e", script)
-        else:
-            name = dict(APPS, terminal=self.terminal, browser=self.browser).get(key)
+            ObjC.unwrap($.NSBundle.bundleWithURL($.NSWorkspace.sharedWorkspace.URLForApplicationToOpenURL(url)).bundleIdentifier)"""
+            bundle = run("osascript", "-l", "JavaScript", "-e", script)
+            return self.mac_target("/apps/" + bundle)
+        name = {"terminal": self.terminal, "browser": self.browser}.get(key)
         if not name:
             raise ValueError("Unknown application")
-        run("open", "-a", name)
+        self.mac_apps.call({"op": "focus", "name": name})
 
     def mac_target(self, path, listing=False):
         parts = path.split("/")
@@ -160,6 +162,28 @@ class Deck:
                                    "window": parts[3] if len(parts) == 4 else None},
                                   timeout=45 if listing else 4)
 
+    def window_client(self, target, source):
+        clients = self.clients()
+        if source:
+            client = self.source_tab(source, clients)["tty"]
+            if clients[client][0].partition(":")[0] != target.partition(":")[0]:
+                raise ValueError("The tmux session changed. Refresh and try again.")
+        else:
+            client = self.choose_client(clients)
+        return client, clients[client][1]
+
+    def rename_window(self, target, name, source=None):
+        if (not TARGET.fullmatch(target) or not isinstance(name, str) or not name.strip()
+                or len(name) > 128 or any(unicodedata.category(c) in {"Cc", "Cs", "Zl", "Zp"} for c in name)):
+            raise ValueError("Use a single-line window name of 1–128 characters.")
+        self.window_client(target, source)
+        # rename-window expands tmux formats. Its command parser also treats a
+        # final semicolon as a separator, even when passed in a separate argv.
+        literal = name.replace("#", "##")
+        if literal.endswith(";"):
+            literal = literal[:-1] + r"\;"
+        run("tmux", "rename-window", "-t", target, "--", literal)
+
     def action(self, path, source=None):
         if path == "/mic":
             run("open", "-g", "superwhisper://record")
@@ -168,7 +192,7 @@ class Deck:
             if len(parts) != 4 or parts[2] not in conversations.ROUTES or not SESSION_ID.fullmatch(parts[3]):
                 raise ValueError("Invalid conversation")
             bundle, prefix = conversations.ROUTES[parts[2]]
-            run("open", "-b", bundle, prefix + parts[3])
+            self.mac_apps.call({"op": "chat", "app": bundle, "url": prefix + parts[3]})
         elif path.startswith("/tab/"):
             self.focus_tab(path[5:])
         elif path.startswith("/apps/"):
@@ -176,17 +200,10 @@ class Deck:
         elif path.startswith("/app/"):
             self.activate(path[5:])
         elif path.startswith("/window/") and TARGET.fullmatch(path[8:]):
-            clients = self.clients()
             target = path[8:]
-            if source:
-                tab = self.source_tab(source, clients)
-                client = tab["tty"]
-                if clients[client][0].split(":")[0] != target.split(":")[0]:
-                    raise ValueError("The tmux session changed. Refresh and try again.")
-            else:
-                client = self.choose_client(clients)
-                if self.terminal.lower() in {"iterm", "iterm2", "iterm.app", "iterm2.app"}:
-                    source = self.iterm_source(client, clients[client][1])
+            client, identity = self.window_client(target, source)
+            if not source and self.terminal.lower() in {"iterm", "iterm2", "iterm.app", "iterm2.app"}:
+                source = self.iterm_source(client, identity)
             if source and self.focus_tab(source) != client:
                 raise ValueError("The chosen terminal changed. Open Setup.")
             run("tmux", "switch-client", "-c", client, "-t", target)
@@ -218,25 +235,46 @@ class Handler(BaseHTTPRequestHandler):
                                    self.server.authorization)
 
     def handle_api(self, post):
-        # Only empty requests are supported. Close on unexpected bodies so bytes
-        # from one request cannot be interpreted as the next persistent request.
-        if self.headers.get("Transfer-Encoding") or self.headers.get("Content-Length", "0") != "0":
-            self.close_connection = True
-            return self.reply(400, {"error": "Expected an empty request"})
         if not self.authorized():
+            self.close_connection = True
             return self.reply(401, {"error": "Check the pairing code shown on the Mac."})
+        rename = RENAME.fullmatch(self.path) if post else None
+        lengths = self.headers.get_all("Content-Length", [])
+        length = lengths[0] if lengths else "0"
+        if ("Transfer-Encoding" in self.headers or len(lengths) > 1 or not re.fullmatch(r"[0-9]{1,4}", length)
+                or (rename and not 0 < int(length) <= 2048) or (not rename and length != "0")):
+            self.close_connection = True
+            return self.reply(400, {"error": "Invalid request length"})
         try:
+            if rename:
+                body = self.rfile.read(int(length))
+                if len(body) != int(length):
+                    self.close_connection = True
+                    raise ValueError("Incomplete window name")
+                if self.headers.get_content_type() != "application/json":
+                    raise ValueError("Expected a JSON window name")
+                try:
+                    data = json.loads(body.decode("utf-8"))
+                except (ValueError, RecursionError):
+                    raise ValueError("Invalid window name") from None
+                if not isinstance(data, dict) or set(data) != {"name"}:
+                    raise ValueError("Expected a window name")
             source = self.headers.get("X-Bunny-Hop-Source")
             if source and not SESSION_ID.fullmatch(source):
                 raise ValueError("Invalid tmux source")
             if post:
                 with self.server.deck.action_lock:
-                    self.server.deck.action(self.path, source)
+                    if rename:
+                        self.server.deck.rename_window(rename[1], data["name"], source)
+                    else:
+                        self.server.deck.action(self.path, source)
                 self.reply(200, {})
             elif self.path == "/state":
                 self.reply(200, self.server.deck.state(source))
             elif self.path == "/apps" or self.path.startswith("/apps/"):
                 self.reply(200, self.server.deck.mac_target(self.path, listing=True))
+            elif (icon := re.fullmatch(r"/icons/([a-zA-Z0-9._-]{1,255})", self.path)):
+                self.reply(200, self.server.deck.mac_apps.call({"op": "icon", "app": icon[1]}))
             elif self.path == "/chats/codex":
                 self.reply(200, {"items": conversations.recent_codex()})
             elif self.path == "/chats/clipboard":

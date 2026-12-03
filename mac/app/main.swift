@@ -6,6 +6,8 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
     private let state = NSMenuItem(title: "Starting…", action: nil, keyEquivalent: "")
+    private let connection = NSMenuItem()
+    private var phone = ""
     private let input = Pipe()
     private let output = Pipe()
     private let bridge = Process()
@@ -24,10 +26,13 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         menu.delegate = self
         menu.addItem(state)
         menu.addItem(.separator())
-        entry("Pair Android phone…", #selector(pair))
-        entry("Window permissions…", #selector(permissions))
-        entry("Forget paired phones…", #selector(forget))
+        connection.target = self
+        menu.addItem(connection)
+        updateConnection()
+        entry("Settings…", #selector(settings))
         menu.addItem(.separator())
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        menu.addItem(withTitle: "Version " + version, action: nil, keyEquivalent: "")
         entry("Quit bunny hop", #selector(quit))
         item.menu = menu
         let resources = Bundle.main.resourceURL!
@@ -43,7 +48,11 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
             DispatchQueue.main.async { self?.receive(bytes) }
         }
         bridge.terminationHandler = { [weak self] _ in
-            DispatchQueue.main.async { self?.state.title = "Bridge stopped · quit and reopen bunny hop" }
+            DispatchQueue.main.async {
+                self?.state.image = nil
+                self?.state.title = "Bridge stopped · quit and reopen bunny hop"
+                self?.connection.action = nil
+            }
         }
         do { try bridge.run() } catch { state.title = error.localizedDescription }
     }
@@ -63,11 +72,14 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
             let line = Data(buffer[..<end])
             buffer.removeSubrange(...end)
             guard let json = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
-            if let count = json["devices"] as? Int {
-                state.title = count == 0 ? "Ready to pair" : "Ready · \(count) paired"
+            if let name = json["phone"] as? String {
+                phone = name
+                state.title = name.isEmpty ? "Ready to pair" : name + " paired"
+                state.image = name.isEmpty ? nil : NSImage(named: NSImage.statusAvailableName)
+                updateConnection()
                 if needsInitialPairingCheck {
                     needsInitialPairingCheck = false
-                    if count == 0 { pair() }
+                    if name.isEmpty { pair() }
                 }
             }
             if json["paired"] as? Bool == true { panel?.close() }
@@ -75,6 +87,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
                 let wasPairing = pairingRequested
                 pairingRequested = false
                 state.title = error
+                state.image = nil
                 if wasPairing {
                     let alert = NSAlert()
                     alert.messageText = "Pair your phone"
@@ -91,11 +104,18 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        pair()
+        guard !needsInitialPairingCheck else { return true }
+        if phone.isEmpty { pair() } else { item.button?.performClick(nil) }
         return true
     }
 
+    private func updateConnection() {
+        connection.title = phone.isEmpty ? "Pair Android phone…" : "Disconnect…"
+        connection.action = phone.isEmpty ? #selector(pair) : #selector(disconnect)
+    }
+
     @objc func pair() {
+        guard phone.isEmpty else { return }
         if let panel {
             NSApp.activate(ignoringOtherApps: true)
             panel.makeKeyAndOrderFront(nil)
@@ -178,9 +198,9 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         panel = nil
         send("cancel")
     }
-    @objc func permissions() {
+    @objc func settings() {
         let alert = NSAlert()
-        alert.messageText = "Window permissions"
+        alert.messageText = "bunny hop settings"
         let access = AXIsProcessTrusted() ? "Accessibility is enabled." : "Accessibility is currently off."
         alert.informativeText = access + " Whole-app pins work immediately. Individual windows may need Accessibility access for bunny hop. iTerm and browser windows can also request Automation permission the first time you use them."
         alert.addButton(withTitle: "Accessibility Settings")
@@ -196,12 +216,12 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
             NSWorkspace.shared.open(url)
         }
     }
-    @objc func forget() {
+    @objc func disconnect() {
         let alert = NSAlert()
-        alert.messageText = "Forget all paired phones?"
-        alert.informativeText = "Each phone will need to scan a new code."
+        alert.messageText = "Disconnect " + phone + "?"
+        alert.informativeText = "Scan a new QR code to reconnect. Your buttons stay on your phone."
         alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Forget phones")
+        alert.addButton(withTitle: "Disconnect")
         if alert.runModal() == .alertSecondButtonReturn { panel?.close(); send("revoke") }
     }
     @objc func quit() { NSApp.terminate(nil) }

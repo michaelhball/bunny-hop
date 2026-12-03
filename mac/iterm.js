@@ -1,24 +1,65 @@
 // Invoked by the local bridge through JavaScript for Automation.
+ObjC.import("AppKit");
+ObjC.import("CoreGraphics");
+// Treat the retained CFArray as its toll-free bridged NSArray in JXA.
+ObjC.bindFunction("CGWindowListCopyWindowInfo", ["id", ["uint32", "uint32"]]);
+
+function frontTerminal(pid, windowId) {
+    const rows = ObjC.deepUnwrap($.CGWindowListCopyWindowInfo(1, 0));
+    const front = rows.find(row => row.kCGWindowOwnerPID === pid && row.kCGWindowLayer === 0);
+    return front && front.kCGWindowNumber === windowId;
+}
+
+function focusSession(app, owner, window, tab, session, id) {
+    const windowId = Number(window.id()), pid = Number(owner.processIdentifier);
+    const tty = session.tty();
+    // Activating last can raise another iTerm window on the current Space.
+    if (!app.frontmost()) app.activate();
+    if (window.miniaturized()) window.miniaturized = false;
+    tab.select();
+    session.select();
+    window.select();
+    const focused = () => app.frontmost() && frontTerminal(pid, windowId) && app.currentWindow.currentSession.id() === id;
+    if (focused()) return tty;
+
+    // iTerm's session reveal handles windows on a different macOS Desktop.
+    const term = session.variable({named: "session.termid"});
+    const prefix = /^w\d+t\d+p\d+[.:]/.exec(term || "");
+    if (prefix && term.slice(prefix[0].length) === id) {
+        const url = "iterm2:reveal?sessionid=" + prefix[0].slice(0, -1) + ":" + id;
+        const task = $.NSTask.alloc.init;
+        task.launchPath = "/usr/bin/open";
+        task.arguments = ["-b", "com.googlecode.iterm2", url];
+        task.launch;
+        task.waitUntilExit;
+    }
+    for (let i = 0; i < 30; i++) {
+        delay(0.035);
+        if (focused()) return tty;
+    }
+    throw Error("macOS couldn’t bring that iTerm window forward. Try the button again.");
+}
+
 function accessTab(argv) {
     const app = Application("com.googlecode.iterm2");
     if (!app.running()) throw Error("Open iTerm and try again.");
-    if (argv.length && app.frontmost()) {
-        const session = app.currentWindow.currentSession;
-        if (session.id() === argv[0]) return session.tty();
+    const owner = argv.length ? $.NSRunningApplication.runningApplicationsWithBundleIdentifier("com.googlecode.iterm2").firstObject : null;
+    if (owner && app.frontmost()) {
+        const current = app.currentWindow;
+        const session = current.currentSession;
+        if (session.id() === argv[0] && frontTerminal(Number(owner.processIdentifier), Number(current.id()))) return session.tty();
     }
     if (argv.length === 3 && argv[1] !== null) {
+        let cached;
         try {
             const window = app.windows.byId(Number(argv[1]));
             const tab = window.tabs[Number(argv[2])];
             const session = tab.currentSession();
             if (session.id() === argv[0]) {
-                window.select();
-                tab.select();
-                session.select();
-                app.activate();
-                return session.tty();
+                cached = {window, tab, session};
             }
         } catch (_) { /* A tab may have moved. Resolve its stable ID below. */ }
+        if (cached) return focusSession(app, owner, cached.window, cached.tab, cached.session, argv[0]);
     }
     const windows = app.windows();
     const tabs = [];
@@ -34,11 +75,9 @@ function accessTab(argv) {
                 const id = session.id();
                 if (argv.length) {
                     if (id !== argv[0]) continue;
-                    window.select();
-                    tab.select();
-                    session.select();
-                    app.activate();
-                    return session.tty();
+                    // Re-resolve the window by ID before its z-order changes.
+                    const stable = app.windows.byId(Number(window.id()));
+                    return focusSession(app, owner, stable, stable.tabs[t], stable.tabs[t].sessions.byId(id), id);
                 }
                 tabs.push({id, tty: session.tty(), name: session.name(),
                            windowId: window.id(), tabIndex: t,

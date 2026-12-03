@@ -38,47 +38,67 @@ class Devices:
         self.lock = threading.Lock()
         self.invite = ""
         self.deadline = 0
-        self.hashes = set(json.loads(path.read_text())) if path.exists() else set()
+        saved = json.loads(path.read_text()) if path.exists() else {}
+        self.hashes = dict.fromkeys(saved, "Android phone") if isinstance(saved, list) else saved
+
+    @property
+    def phone(self):
+        with self.lock:
+            return next(iter(self.hashes.values()), "")
+
+    def save(self, phones):
+        atomic_write(self.path, json.dumps(phones).encode())
+        self.hashes = phones
 
     def issue(self):
         with self.lock:
+            if self.hashes:
+                raise ValueError("Disconnect the paired phone first.")
             self.invite = secrets.token_urlsafe(32)
             self.deadline = time.monotonic() + 180
             return self.invite
 
-    def redeem(self, value):
+    def redeem(self, value, model=""):
         with self.lock:
             if not self.invite or time.monotonic() >= self.deadline or not hmac.compare_digest(value, self.invite.encode()):
                 return None
             self.invite = ""
             token = secrets.token_urlsafe(32)
-            hashes = self.hashes | {hashlib.sha256(token.encode()).hexdigest()}
-            atomic_write(self.path, json.dumps(sorted(hashes)).encode())
-            self.hashes = hashes
+            self.save({hashlib.sha256(token.encode()).hexdigest(): model or "Android phone"})
             return token
 
-    def accepts(self, token):
+    def accepts(self, token, model=""):
         with self.lock:
-            return hashlib.sha256(token).hexdigest() in self.hashes
+            digest = hashlib.sha256(token).hexdigest()
+            if digest not in self.hashes:
+                return False
+            # Keep the first returning authorized phone when upgrading a legacy
+            # installation with several pairings. A single pairing survives as-is.
+            if len(self.hashes) > 1 or (model and model != self.hashes[digest]):
+                self.save({digest: model or self.hashes[digest]})
+            return True
 
     def revoke(self):
         with self.lock:
-            atomic_write(self.path, b"[]")
-            self.hashes.clear()
+            self.save({})
             self.invite = ""
 
 
 class LANHandler(Handler):
+    def model(self):
+        name = self.headers.get("X-Bunny-Hop-Model", "").strip()
+        return name if re.fullmatch(r"[ -~]{1,64}", name) else ""
+
     def authorized(self):
         value = self.headers.get("Authorization", "")
-        return value.startswith("Bearer ") and self.server.devices.accepts(value[7:].encode())
+        return value.startswith("Bearer ") and self.server.devices.accepts(value[7:].encode(), self.model())
 
     def do_POST(self):
         if self.path != "/pair":
             return super().do_POST()
         self.close_connection = True
         value = self.headers.get("Authorization", "")
-        token = self.server.devices.redeem(value[5:].encode()) if value.startswith("Pair ") else None
+        token = self.server.devices.redeem(value[5:].encode(), self.model()) if value.startswith("Pair ") else None
         if not token:
             return self.reply(401, {"error": "Pairing code expired or already used. Show a new QR code on the Mac."})
         self.reply(200, {"token": token})
@@ -176,9 +196,9 @@ def main():
     devices = Devices(DATA / "devices.json")
     deck = Deck(None, "iTerm" if Path("/Applications/iTerm.app").exists() else "Terminal", None)
     with LANServer(("0.0.0.0", PORT), context, devices, deck) as server:
-        server.on_pair = lambda: emit(paired=True, devices=len(devices.hashes))
+        server.on_pair = lambda: emit(paired=True, phone=devices.phone)
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        emit(ready=True, devices=len(devices.hashes))
+        emit(ready=True, phone=devices.phone)
         try:
             for command in sys.stdin:
                 try:
@@ -186,9 +206,9 @@ def main():
                         emit(networks=pairing_networks(devices, fingerprint))
                     elif command.strip() == "revoke":
                         devices.revoke()
-                        emit(ready=True, devices=0)
+                        emit(ready=True, phone="")
                     elif command.strip() == "status":
-                        emit(ready=True, devices=len(devices.hashes))
+                        emit(ready=True, phone=devices.phone)
                     elif command.strip() == "cancel":
                         with devices.lock:
                             devices.invite = ""

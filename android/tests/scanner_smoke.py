@@ -21,7 +21,7 @@ def wait_for_text(label, scroll=False):
         tree = ElementTree.fromstring(adb("shell", "cat", "/data/local/tmp/bunny-hop-ui.xml"))
         labels = [node.get("text") for node in tree.iter("node") if node.get("text")]
         for node in tree.iter("node"):
-            if node.get("text", "").casefold() == label.casefold():
+            if label.casefold() in (node.get("text", "").casefold(), node.get("content-desc", "").casefold()):
                 return node
         if scroll:
             listing = tree.find(".//node[@class='android.widget.ListView'][@scrollable='true']")
@@ -34,9 +34,13 @@ def wait_for_text(label, scroll=False):
     raise AssertionError(f"Missing screen control {label!r}. Visible emulator labels: {labels!r}")
 
 
-def tap(label, scroll=False):
+def tap(label, scroll=False, hold=False):
     left, top, right, bottom = map(int, re.findall(r"\d+", wait_for_text(label, scroll).get("bounds")))
-    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+    x, y = str((left + right) // 2), str((top + bottom) // 2)
+    if hold:
+        adb("shell", "input", "swipe", x, y, x, y, "750")
+    else:
+        adb("shell", "input", "tap", x, y)
 
 def expect_rotation(label, expected):
     for _ in range(4):

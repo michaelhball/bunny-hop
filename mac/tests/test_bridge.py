@@ -18,9 +18,9 @@ class BridgeTest(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def send(self, method, route, token="test"):
+    def send(self, method, route, token="test", body=None, headers=None):
         with closing(http.client.HTTPConnection(*self.server.server_address, timeout=3)) as conn:
-            conn.request(method, route, headers={"Authorization": "Bearer " + token})
+            conn.request(method, route, body=body, headers={"Authorization": "Bearer " + token, **(headers or {})})
             resp = conn.getresponse()
             return resp.status, json.loads(resp.read())
 
@@ -52,6 +52,32 @@ class BridgeTest(unittest.TestCase):
     def test_multiple_clients_require_a_selection(self):
         with self.assertRaisesRegex(ValueError, "client"):
             self.server.deck.choose_client({"/dev/tty1": "$1:@1", "/dev/tty2": "$2:@2"})
+
+    def test_only_authenticated_rename_accepts_a_bounded_json_name(self):
+        route = "/window/$1:@2/rename"
+        data = json.dumps({"name": "資料 · bunny 🐇"}).encode()
+        headers = {"Content-Type": "application/json"}
+        with patch.object(self.server.deck, "rename_window") as rename:
+            self.assertEqual(self.send("POST", route, body=data, headers=headers)[0], 200)
+            rename.assert_called_once_with("$1:@2", "資料 · bunny 🐇", None)
+            rename.reset_mock()
+            self.assertEqual(self.send("POST", route, "wrong", body=data, headers=headers)[0], 401)
+            for path, body in [(route, b"{}"), (route, b"[]"), (route, b"x" * 2049), ("/mic", data)]:
+                self.assertEqual(self.send("POST", path, body=body, headers=headers)[0], 400)
+            rename.assert_not_called()
+
+    def test_rename_checks_source_and_name_before_changing_a_window(self):
+        deck = self.server.deck
+        with patch.object(bridge, "run") as run:
+            for name in (None, "", " ", "line\nbreak", "a" * 129):
+                with self.assertRaises(ValueError):
+                    deck.rename_window("$1:@2", name)
+            run.assert_not_called()
+            deck.tabs = {"chosen": {"tty": "/dev/test", "client": "42/7"}}
+            run.return_value = "/dev/test\t$1:@1\t42/7"
+            with self.assertRaisesRegex(ValueError, "session changed"):
+                deck.rename_window("$2:@2", "Other session", "chosen")
+            self.assertEqual(run.call_count, 1)
 
     @patch.object(bridge, "run")
     def test_selected_tab_filters_other_sessions(self, run):

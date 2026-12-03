@@ -16,7 +16,7 @@ jobs:
         with:
           persist-credentials: false
       - run: command -v tmux || brew install tmux
-      - run: node --test mac/tests/mac_apps.test.js
+      - run: node --test mac/tests/*.test.js
       - run: mac/build.sh
       - name: Verify the pairing QR round trip
         run: xcrun swiftc mac/app/PairingQR.swift mac/tests/qr/main.swift -o mac/build/qr-test && mac/build/qr-test

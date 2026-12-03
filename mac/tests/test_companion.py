@@ -48,6 +48,26 @@ en7: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST>
             self.assertFalse(server.verify_request(None, ("127.0.0.2", 1234)))
             self.assertTrue(server.verify_request(None, ("192.168.1.30", 1234)))
 
+    def test_one_phone_survives_upgrade_and_disconnect_revokes_it(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp, "phones")
+            old = [hashlib.sha256(token).hexdigest() for token in (b"phone-a", b"phone-b")]
+            path.write_text(json.dumps(old))
+            devices = companion.Devices(path)
+            self.assertEqual(devices.phone, "Android phone")
+            self.assertFalse(devices.accepts(b"unknown", "Other"))
+            self.assertTrue(devices.accepts(b"phone-b", "Moto"))
+            self.assertFalse(devices.accepts(b"phone-a"))
+            self.assertEqual(companion.Devices(path).phone, "Moto")
+            with self.assertRaisesRegex(ValueError, "Disconnect"):
+                devices.issue()
+            devices.revoke()
+            self.assertEqual(devices.phone, "")
+            self.assertFalse(devices.accepts(b"phone-b"))
+            invitation = devices.issue()
+            self.assertIsNotNone(devices.redeem(invitation.encode(), "Pixel"))
+            self.assertEqual(devices.phone, "Pixel")
+
     def test_tls12_compatibility_offers_forward_secret_aead_only(self):
         with tempfile.TemporaryDirectory() as temp:
             ctx, _ = companion.identity(Path(temp))

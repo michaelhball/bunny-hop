@@ -33,11 +33,16 @@ function fixture(bundle) {
         return {id: () => w.number, name: () => w.title, exists: () => w.alive, minimized: () => false,
                 set index(value) { assert.equal(value, 1); focused = w.number; }};
     }
-    const browser = {windows: () => windows.filter(w => w.alive).map(browserWindow), activate() {}};
+    let active = false;
+    const browser = {windows: () => windows.filter(w => w.alive).map(browserWindow), frontmost: () => active,
+        // Activation can restore the previous Space's window.
+        activate() { active = true; focused = 1; }};
+    Object.defineProperty(browser.windows, "0", {get: () => browserWindow(windows.find(w => w.number === focused))});
     browser.windows.byId = id => browserWindow(windows.find(w => w.number === id));
     const env = vm.createContext({ObjC: {import() {}, unwrap: v => v}, $, Ref: () => ({}), Application: () => browser});
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../mac_apps.js"), "utf8"), env);
-    return {windows, call: (op, window) => env.handleRequest({op, window, app: bundle}),
+    return {windows, quit: () => { owner.isTerminated = true; },
+            call: (op, window) => env.handleRequest({op, window, app: bundle}),
             focused: () => focused, denyAX: () => { trusted = false; }};
 }
 
@@ -60,4 +65,13 @@ test("whole-app activation works without Accessibility permission", () => {
     f.denyAX();
     assert.throws(() => f.call("windows"), /Accessibility/);
     f.call("focus");
+});
+test("the open-app list refreshes after quit and an existing pin reports closure", () => {
+    const f = fixture("com.google.Chrome");
+    const window = f.call("windows").items[0].id;
+    assert.equal(f.call("apps").items.length, 1);
+    f.quit();
+    assert.equal(f.call("apps").items.length, 0);
+    for (const target of [undefined, window]) assert.throws(() => f.call("focus", target), /app is closed/);
+    assert.equal(f.focused(), 0);
 });

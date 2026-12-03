@@ -46,12 +46,19 @@ class TmuxIntegrationTest(unittest.TestCase):
                 deck = bridge.Deck(None, "Terminal", None)
                 with patch.object(bridge, "run", isolated_run), patch.object(deck, "activate"):
                     self.assertEqual([w["target"] for w in deck.state()["windows"]], [first, second])
+                    deck.rename_window(second, "-bunny #{session_name} 🐇;")
+                    state = deck.state()["windows"]
+                    self.assertEqual([(w["name"], w["active"]) for w in state],
+                                     [("First", True), ("-bunny #{session_name} 🐇;", False)])
+                    self.assertEqual(tmux("display", "-p", "-t", second, "#{session_name}"), "test")
                     deck.action("/window/" + second)
-                    tmux("rename-window", "-t", second, "Renamed")
+                    deck.rename_window(second, "Renamed")
                     self.assertEqual([w["name"] for w in deck.state()["windows"] if w["active"]], ["Renamed"])
                     tmux("kill-window", "-t", second)
                     with self.assertRaises(ValueError):
                         deck.action("/window/" + second)
+                    with self.assertRaises(ValueError):
+                        deck.rename_window(second, "Already closed")
                     self.assertEqual([w["target"] for w in deck.state()["windows"] if w["active"]], [first])
             finally:
                 tmux("kill-server")

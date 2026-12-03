@@ -5,11 +5,6 @@ ObjC.import("ApplicationServices");
 
 const axWindows = new Map();
 const browsers = new Set(["com.brave.Browser", "com.google.Chrome", "com.microsoft.edgemac"]);
-const suggestions = new Map([
-    ["com.tinyspeck.slackmacgap", "Slack"], ["com.openai.codex", "Codex"],
-    ["com.anthropic.claudefordesktop", "Claude"], ["com.brave.Browser", "Brave Browser"],
-    ["com.google.Chrome", "Google Chrome"]
-]);
 const text = value => ObjC.unwrap(value) || "";
 
 function runningApps() {
@@ -73,6 +68,43 @@ function activate(owner) {
         throw Error("macOS could not activate this app.");
 }
 
+function appIcon(owner, id) {
+    const workspace = $.NSWorkspace.sharedWorkspace;
+    const url = owner ? owner.app.bundleURL : workspace.URLForApplicationWithBundleIdentifier($(id));
+    if (!text(url.path)) throw Error("This app’s icon is unavailable.");
+    const icon = workspace.iconForFile(url.path);
+    const size = 96;
+    const bitmap = $.NSBitmapImageRep.alloc
+        .initWithBitmapDataPlanesPixelsWidePixelsHighBitsPerSampleSamplesPerPixelHasAlphaIsPlanarColorSpaceNameBytesPerRowBitsPerPixel(
+            null, size, size, 8, 4, true, false, $.NSDeviceRGBColorSpace, 0, 0);
+    $.NSGraphicsContext.saveGraphicsState;
+    try {
+        $.NSGraphicsContext.setCurrentContext($.NSGraphicsContext.graphicsContextWithBitmapImageRep(bitmap));
+        icon.drawInRectFromRectOperationFraction($.NSMakeRect(0, 0, size, size), $.NSZeroRect,
+                                                $.NSCompositingOperationSourceOver, 1);
+    } finally {
+        $.NSGraphicsContext.restoreGraphicsState;
+    }
+    const png = bitmap.representationUsingTypeProperties($.NSBitmapImageFileTypePNG, $({}));
+    return {png: text(png.base64EncodedStringWithOptions(0))};
+}
+
+function openChat(owner, url) {
+    // Address the existing process. Launch Services may otherwise start an app
+    // that quit between discovery and delivery of its deep link.
+    const ae = $.NSAppleEventDescriptor;
+    const getURL = 0x4755524c; // 'GURL'
+    const event = ae.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(
+        getURL, getURL, ae.descriptorWithProcessIdentifier(owner.pid), -1, 0);
+    event.setParamDescriptorForKeyword(ae.descriptorWithString($(url)), 0x2d2d2d2d); // direct object
+    const error = Ref();
+    const reply = event.sendEventWithOptionsTimeoutError($.NSAppleEventSendWaitForReply, 2, error);
+    if (error[0] || Number(reply.paramDescriptorForKeyword(0x6572726e).int32Value)) {
+        throw Error("Couldn’t open this chat. Check Automation permissions on your Mac.");
+    }
+    activate(owner);
+}
+
 function focusWindow(owner, target) {
     if (browsers.has(owner.bundle) && owner.id === owner.bundle) {
         const prefix = "browser_" + owner.instance + "_";
@@ -81,10 +113,16 @@ function focusWindow(owner, target) {
         const browser = Application(owner.bundle);
         const w = browser.windows.byId(Number(target.slice(prefix.length)));
         if (!w.exists()) throw Error("This browser window has closed. Pin its replacement in Setup.");
+        // Activate first so a window on the old Space cannot replace the
+        // requested one when macOS brings the app forward.
+        browser.activate();
         if (w.minimized()) w.minimized = false;
         w.index = 1;
-        browser.activate();
-        return;
+        for (let i = 0; i < 24; i++) {
+            if (browser.frontmost() && String(browser.windows[0].id()) === String(w.id())) return;
+            delay(0.035);
+        }
+        throw Error("macOS couldn’t bring that browser window forward. Try the button again.");
     }
     const entry = (axWindows.get(owner.instance) || []).find(item => item.id === target);
     if (!entry || !readAX(entry.window, "AXRole"))
@@ -104,22 +142,12 @@ function handleRequest(request) {
     const live = new Set(apps.map(app => app.instance));
     for (const id of axWindows.keys()) if (!live.has(id)) axWindows.delete(id);
     if (request.op === "apps") {
-        const items = apps.map(({id, name}) => ({id, name: suggestions.get(id) || name, running: true}));
-        for (const [id, name] of suggestions) {
-            if (apps.some(app => app.bundle === id)) continue;
-            const url = $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier($(id));
-            if (text(url.path)) items.push({id, name, running: false});
-        }
-        return {items};
+        return {items: apps.map(({id, name}) => ({id, name, running: true}))};
     }
-    const owner = apps.find(app => app.id === request.app);
-    if (!owner) {
-        if (request.op === "focus" && !request.window && suggestions.has(request.app)) {
-            const url = $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier($(request.app));
-            if (text(url.path) && $.NSWorkspace.sharedWorkspace.openURL(url)) return {};
-        }
-        throw Error("This app is no longer running.");
-    }
+    const owner = request.app ? apps.find(app => app.id === request.app) : apps.find(app => app.name === request.name);
+    if (request.op === "icon") return appIcon(owner, request.app);
+    if (!owner) throw Error("This app is closed. Open it on your Mac to use this button.");
+    if (request.op === "chat") { openChat(owner, request.url); return {}; }
     if (request.op === "windows") return {items: windowList(owner)};
     if (request.op === "focus") {
         if (request.window) focusWindow(owner, request.window);

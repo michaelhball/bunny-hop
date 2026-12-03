@@ -20,7 +20,7 @@ import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
 
-class MacError(message: String) : IOException(message)
+class MacError(message: String, val status: Int) : IOException(message)
 
 data class Pairing(val host: String, val port: Int, val fingerprint: String, val invite: String) {
     companion object {
@@ -49,7 +49,7 @@ data class Pairing(val host: String, val port: Int, val fingerprint: String, val
     }
 }
 
-class MacConnection private constructor(private val url: String, private val token: String, fingerprint: String) {
+class MacConnection private constructor(private val url: String, private val token: String, val fingerprint: String) {
     @Volatile var cipherSuite: String? = null
         private set
     private val sockets = run {
@@ -71,7 +71,7 @@ class MacConnection private constructor(private val url: String, private val tok
         SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory
     }
 
-    fun request(path: String, post: Boolean = false, source: String = ""): JSONObject {
+    fun request(path: String, post: Boolean = false, source: String = "", body: JSONObject? = null): JSONObject {
         val conn = URL(url + path).openConnection() as HttpsURLConnection
         try {
             conn.sslSocketFactory = sockets
@@ -81,19 +81,23 @@ class MacConnection private constructor(private val url: String, private val tok
             conn.readTimeout = if (!post && path.startsWith("/apps/")) 50000 else 8000
             conn.instanceFollowRedirects = false
             conn.setRequestProperty("Authorization", (if (path == "/pair") "Pair " else "Bearer ") + token)
+            if (path == "/pair" || path == "/state") conn.setRequestProperty("X-Bunny-Hop-Model",
+                android.os.Build.MODEL.filter { it in ' '..'~' }.take(64))
             if (source.isNotEmpty()) conn.setRequestProperty("X-Bunny-Hop-Source", source)
             if (post) {
                 conn.requestMethod = "POST"
                 conn.doOutput = true
-                conn.setFixedLengthStreamingMode(0)
-                conn.outputStream.close()
+                val bytes = body?.toString()?.toByteArray(Charsets.UTF_8)
+                if (bytes != null) conn.setRequestProperty("Content-Type", "application/json")
+                conn.setFixedLengthStreamingMode(bytes?.size ?: 0)
+                conn.outputStream.use { if (bytes != null) it.write(bytes) }
             }
             val status = conn.responseCode
             cipherSuite = conn.cipherSuite
             val stream = if (status == 200) conn.inputStream else conn.errorStream
             val result = stream?.bufferedReader()?.use { JSONObject(it.readText()) }
-                ?: throw MacError("Mac returned HTTP $status")
-            if (status != 200) throw MacError(result.optString("error", "Mac returned HTTP $status"))
+                ?: throw MacError("Mac returned HTTP $status", status)
+            if (status != 200) throw MacError(result.optString("error", "Mac returned HTTP $status"), status)
             return result
         } catch (e: Exception) { conn.disconnect(); throw e }
     }
