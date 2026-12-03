@@ -225,6 +225,7 @@ def run():
                 wait_for_text("Pair your Mac")
                 screenshot("first-hop-pair")
                 tap("Set up later")
+                wait_for_text("Continue setup")
                 relaunch()
                 tap("Continue setup")
                 wait_for_text("Scan Mac QR code")
@@ -249,6 +250,7 @@ def run():
                 wait_for_text("Launch", editable=True)
                 adb("shell", "input", "keyevent", "KEYCODE_BACK")
                 tap("Set up later", scroll=True)
+                wait_for_text("Continue setup")
                 relaunch()
                 tap("Continue setup")
                 assert wait_for_text("Brave Browser").get("selected") == "true"
