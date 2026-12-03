@@ -32,6 +32,11 @@ def present_invite(port, fingerprint, invite):
 
 def run():
     assert adb("shell", "getprop", "ro.kernel.qemu") == "1", "Use a disposable emulator."
+    # Pin logical width so the test exercises both sides of the responsive
+    # layout independently of the runner's default virtual device profile.
+    adb("shell", "wm", "density", "320")
+    adb("shell", "wm", "size", "800x1600")
+    adb("shell", "wm", "user-rotation", "lock", "0")
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp)
         context, fingerprint = companion.identity(directory)
@@ -71,10 +76,15 @@ def run():
                 wait_for_text("Local network\n" + cipher)
                 tap("OK")
 
-                first = wait_for_text("First, work · window 0")
-                second = wait_for_text("Second, work · window 1")
-                bounds = lambda n: list(map(int, re.findall(r"\d+", n.get("bounds"))))
-                assert bounds(first)[1] == bounds(second)[1] and bounds(first)[0] < bounds(second)[0]
+                def tile_positions():
+                    return [list(map(int, re.findall(r"\d+", wait_for_text(label).get("bounds"))))[:2]
+                            for label in ("First, work · window 0", "Second, work · window 1")]
+                first, second = tile_positions()
+                assert first[1] == second[1] and first[0] < second[0], (first, second)
+                adb("shell", "wm", "size", "640x1280")
+                first, second = tile_positions()
+                assert first[0] == second[0] and first[1] < second[1], (first, second)
+                adb("shell", "wm", "size", "800x1600")
                 tap("Second, work · window 1", hold=True)
                 adb("shell", "input", "text", "Research")
                 tap("Save")
