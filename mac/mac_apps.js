@@ -7,8 +7,12 @@ const axWindows = new Map();
 const browsers = new Set(["com.brave.Browser", "com.google.Chrome", "com.microsoft.edgemac"]);
 const text = value => ObjC.unwrap(value) || "";
 
-function runningApps() {
-    const running = $.NSWorkspace.sharedWorkspace.runningApplications;
+function runningApps(bundle) {
+    // AppKit keeps this snapshot until the main run loop advances. Our worker
+    // blocks on stdin between requests, so process pending events without waiting.
+    $.CFRunLoopRunInMode($.kCFRunLoopDefaultMode, 0, false);
+    const running = bundle ? $.NSRunningApplication.runningApplicationsWithBundleIdentifier($(bundle))
+                           : $.NSWorkspace.sharedWorkspace.runningApplications;
     const apps = [];
     for (let i = 0; i < running.count; i++) {
         const app = running.objectAtIndex(i);
@@ -138,9 +142,15 @@ function focusWindow(owner, target) {
 }
 
 function handleRequest(request) {
-    const apps = runningApps();
-    const live = new Set(apps.map(app => app.instance));
-    for (const id of axWindows.keys()) if (!live.has(id)) axWindows.delete(id);
+    // Most pins identify one bundle. Leave full enumeration and AX cache cleanup
+    // to discovery; process-specific pins still resolve against the full list.
+    const byBundle = request.app && !request.app.startsWith("process_") &&
+        ["focus", "chat", "icon"].includes(request.op);
+    const apps = runningApps(byBundle ? request.app : null);
+    if (!byBundle) {
+        const live = new Set(apps.map(app => app.instance));
+        for (const id of axWindows.keys()) if (!live.has(id)) axWindows.delete(id);
+    }
     if (request.op === "apps") {
         return {items: apps.map(({id, name}) => ({id, name, running: true}))};
     }

@@ -14,9 +14,13 @@ function fixture(bundle) {
         activateWithOptions: () => true
     };
     let focused = 0, serial = 0, trusted = true;
+    const running = [owner];
     const array = entries => ({count: entries.length, objectAtIndex: i => entries[i]});
     const $ = Object.assign(x => x, {
-        NSWorkspace: {sharedWorkspace: {runningApplications: array([owner]),
+        CFRunLoopRunInMode() {},
+        NSRunningApplication: {runningApplicationsWithBundleIdentifier: id =>
+            array(running.filter(app => app.bundleIdentifier === id))},
+        NSWorkspace: {sharedWorkspace: {get runningApplications() { return array(running); },
             URLForApplicationWithBundleIdentifier: () => ({path: null})}},
         AXIsProcessTrusted: () => trusted, AXUIElementCreateApplication: () => owner,
         AXUIElementSetMessagingTimeout: () => 0, CFEqual: (a, b) => a === b,
@@ -42,6 +46,8 @@ function fixture(bundle) {
     const env = vm.createContext({ObjC: {import() {}, unwrap: v => v}, $, Ref: () => ({}), Application: () => browser});
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../mac_apps.js"), "utf8"), env);
     return {windows, quit: () => { owner.isTerminated = true; },
+            duplicate: () => running.push({...owner, processIdentifier: 43}),
+            request: env.handleRequest,
             call: (op, window) => env.handleRequest({op, window, app: bundle}),
             focused: () => focused, denyAX: () => { trusted = false; }};
 }
@@ -65,6 +71,15 @@ test("whole-app activation works without Accessibility permission", () => {
     f.denyAX();
     assert.throws(() => f.call("windows"), /Accessibility/);
     f.call("focus");
+});
+test("a bundle pin stays ambiguous while two regular instances are running", () => {
+    const f = fixture("org.example.notes");
+    f.duplicate();
+    const apps = f.call("apps").items;
+    assert.equal(apps.length, 2);
+    assert.notEqual(apps[0].id, apps[1].id);
+    assert.throws(() => f.call("focus"), /app is closed/);
+    f.request({op: "focus", app: apps[1].id});
 });
 test("the open-app list refreshes after quit and an existing pin reports closure", () => {
     const f = fixture("com.google.Chrome");
