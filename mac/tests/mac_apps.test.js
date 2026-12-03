@@ -75,3 +75,25 @@ test("the open-app list refreshes after quit and an existing pin reports closure
     for (const target of [undefined, window]) assert.throws(() => f.call("focus", target), /app is closed/);
     assert.equal(f.focused(), 0);
 });
+
+test("a native chat link is addressed to the live PID and accepts an empty success reply", () => {
+    let received, activated = false;
+    const descriptor = {
+        descriptorWithProcessIdentifier(pid) { assert.equal(pid, 42); return pid; },
+        descriptorWithString: s => s,
+        appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(cls, id, pid) {
+            assert.deepEqual([cls, id, pid], [0x4755524c, 0x4755524c, 42]);
+            return {setParamDescriptorForKeyword(link) { received = link; },
+                sendEventWithOptionsTimeoutError() {
+                    return {descriptorType: 0x61657674, paramDescriptorForKeyword: () => ({})};
+                }};
+        }
+    };
+    const $ = Object.assign(s => s, {NSAppleEventDescriptor: descriptor});
+    const env = vm.createContext({ObjC: {import() {}}, $});
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../mac_apps.js"), "utf8"), env);
+    const link = "codex://threads/12345678-1234-1234-1234-123456789abc";
+    env.openChat({pid: 42, app: {activateWithOptions() { activated = true; return true; }}}, link);
+    assert.equal(received, link);
+    assert.equal(activated, true);
+});

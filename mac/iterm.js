@@ -5,9 +5,14 @@ ObjC.import("CoreGraphics");
 ObjC.bindFunction("CGWindowListCopyWindowInfo", ["id", ["uint32", "uint32"]]);
 
 function frontTerminal(pid, windowId) {
-    const rows = ObjC.deepUnwrap($.CGWindowListCopyWindowInfo(1, 0));
-    const front = rows.find(row => row.kCGWindowOwnerPID === pid && row.kCGWindowLayer === 0);
-    return front && front.kCGWindowNumber === windowId;
+    const snapshot = $.CGWindowListCopyWindowInfo(1, 0);
+    try {
+        const rows = ObjC.deepUnwrap(snapshot);
+        const front = rows.find(row => row.kCGWindowOwnerPID === pid && row.kCGWindowLayer === 0);
+        return front && front.kCGWindowNumber === windowId;
+    } finally {
+        $.CFRelease(snapshot);
+    }
 }
 
 function focusSession(app, owner, window, tab, session, id) {

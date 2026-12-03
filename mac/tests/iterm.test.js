@@ -15,7 +15,7 @@ function fixture(active, raisesWindow) {
         windows: {byId: () => window}, activate() { calls.push("activate"); active = true; front = 1; }};
     const env = vm.createContext({Application: () => app, delay() {},
         ObjC: {import() {}, bindFunction() {}, deepUnwrap: x => x},
-        $: {NSRunningApplication: {runningApplicationsWithBundleIdentifier: () => ({firstObject: {processIdentifier: 7}})},
+        $: {CFRelease() {}, NSRunningApplication: {runningApplicationsWithBundleIdentifier: () => ({firstObject: {processIdentifier: 7}})},
             CGWindowListCopyWindowInfo: () => [{kCGWindowOwnerPID: 7, kCGWindowNumber: front, kCGWindowLayer: 0}]}});
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../iterm.js"), "utf8"), env);
     return {calls, hop: () => env.accessTab(["target", 2, 0])};

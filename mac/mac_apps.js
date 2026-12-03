@@ -97,9 +97,9 @@ function openChat(owner, url) {
     const event = ae.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(
         getURL, getURL, ae.descriptorWithProcessIdentifier(owner.pid), -1, 0);
     event.setParamDescriptorForKeyword(ae.descriptorWithString($(url)), 0x2d2d2d2d); // direct object
-    const error = Ref();
-    const reply = event.sendEventWithOptionsTimeoutError($.NSAppleEventSendWaitForReply, 2, error);
-    if (error[0] || Number(reply.paramDescriptorForKeyword(0x6572726e).int32Value)) {
+    const reply = event.sendEventWithOptionsTimeoutError($.NSAppleEventSendWaitForReply, 2, null);
+    // JXA wraps a native nil in a truthy object, including absent error descriptors.
+    if (!Number(reply.descriptorType) || Number(reply.paramDescriptorForKeyword(0x6572726e).int32Value)) {
         throw Error("Couldn’t open this chat. Check Automation permissions on your Mac.");
     }
     activate(owner);
