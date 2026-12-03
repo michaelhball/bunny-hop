@@ -163,6 +163,24 @@
     .section-heading { font: 500 clamp(29px, 3.2vw, 46px)/1.07 var(--serif); letter-spacing: -.045em }
     .section-link { color: #794131; text-underline-offset: 3px; white-space: nowrap; font-size: 13px }
     .round-intro { color: var(--muted); font-size: 14px; margin: 8px 0 17px }
+    .palette-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 32px }
+    .palette-card { min-width: 0; border: 1px solid var(--rule); border-radius: 12px; background: var(--card) }
+    .palette-preview { display: flex; align-items: end; justify-content: center; gap: clamp(8px, 1.5vw, 22px);
+      padding: 18px 5px; width: 100%; background: var(--stage); border-radius: 11px 11px 0 0 }
+    .palette-preview:hover { box-shadow: inset 0 0 0 2px var(--face) }
+    .palette-preview .mac-icon { width: clamp(54px, 7.1vw, 96px) }
+    .palette-preview .android-icon { width: 44px }
+    .palette-label { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 2px 6px 2px 11px }
+    .palette-label h3 { font-size: 13px; font-weight: 650; line-height: 1.25 }
+    .palette-label .star { flex: none; width: 40px; min-height: 40px }
+    .palette-label .star[aria-pressed=true] .ui-icon { fill: currentColor }
+    .round-links { display: flex; gap: 14px; flex-wrap: wrap }
+    @media (max-width: 730px) {
+      .palette-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+      .palette-preview { padding-block: 13px }
+      .palette-label { padding-left: 8px }
+      .palette-label h3 { font-size: 12px }
+    }
     .rabbits { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px }
     .rabbit { min-width: 0; padding: 8px 5px 7px; color: var(--ink); background: #f3eceb; border: 1px solid #dcd0ce;
       border-radius: 9px; font-size: 12px; font-weight: 600; line-height: 1.2; text-align: center }
@@ -453,12 +471,20 @@
         </div>
       </figure>
     </section>
+    <section class="round" id="lift-off" aria-labelledby="lift-title">
+      <div class="round-heading">
+        <h2 class="section-heading" id="lift-title">Lift-off in colour</h2>
+        <a class="section-link" href="#cottontail">Compare side by side</a>
+      </div>
+      <p class="round-intro">Tap a colour to compare it with the original pink. Star your favourites.</p>
+      <div class="palette-grid" id="lift-colours" data-mask="circle"></div>
+    </section>
     <section class="round" id="cottontail" aria-labelledby="round-title">
       <div class="round-heading">
         <h2 class="section-heading" id="round-title">Cottontail refinements</h2>
-        <a class="section-link" href="#directions">See the original eight</a>
+        <div class="round-links"><a class="section-link" href="#lift-off">Lift-off colours</a><a class="section-link" href="#directions">Original directions</a></div>
       </div>
-      <p class="round-intro">Pick a silhouette to see it in both colours. Use the controls under each preview to compare different shapes side by side.</p>
+      <p class="round-intro">Pick a silhouette for both previews, or change either shape and palette independently.</p>
       <div class="rabbits" id="rabbits" role="group" aria-label="Show a silhouette in both previews"></div>
       <div class="round-toolbar">
         <div><h3>Side by side</h3><p id="shape-caption" role="status"></p></div>
@@ -534,7 +560,13 @@
     ];
     const colours = [
       {id: "guava", name: "Guava and mulberry", source: concepts.find(item => item.id === "bound")},
-      {id: "saffron", name: "Saffron and aubergine", source: concepts.find(item => item.id === "grid")}
+      {id: "rose", name: "Rosewater and wine", source: {top: "#ffe8e5", bottom: "#f0acbe", face: "#852a4e", detail: "#ef8da7", cut: "#f5b5c3", stage: "#f4e3e1"}},
+      {id: "berry", name: "Raspberry and cream", source: {top: "#ab2859", bottom: "#76163e", face: "#fff3e1", detail: "#f4a8ba", cut: "#91234f", stage: "#e9cbd4"}},
+      {id: "saffron", name: "Saffron and aubergine", source: concepts.find(item => item.id === "grid")},
+      {id: "apricot", name: "Apricot and cocoa", source: {top: "#ffd8a9", bottom: "#ed9369", face: "#592f32", detail: "#f9ab80", cut: "#f6b78a", stage: "#f1dfd1"}},
+      {id: "mint", name: "Sea glass and spruce", source: {top: "#bcf0da", bottom: "#71bfad", face: "#194c45", detail: "#7ed3b6", cut: "#93d7c2", stage: "#daebe1"}},
+      {id: "glacier", name: "Glacier and ink", source: {top: "#d3eeff", bottom: "#89b9e8", face: "#263857", detail: "#85b8dc", cut: "#a7cde9", stage: "#dfe8ef"}},
+      {id: "damson", name: "Damson and lilac", source: {top: "#604267", bottom: "#39273f", face: "#f1d9ff", detail: "#be8ac6", cut: "#603d68", stage: "#e6dae8"}}
     ];
     const shapeById = new Map(silhouettes.map(shape => [shape.id, shape]));
     const colourById = new Map(colours.map(colour => [colour.id, colour]));
@@ -623,6 +655,9 @@
       toggle.querySelector("span").textContent = value.trim() ? "Edit note" : "Note";
     }
     function displayRound() {
+      for (const card of byId("lift-colours").children) {
+        card.querySelector(".star").setAttribute("aria-pressed", String(round.favourites.has("lift/" + card.dataset.colour)));
+      }
       const same = round.views[0].shape === round.views[1].shape;
       for (const button of byId("rabbits").children) button.setAttribute("aria-pressed", String(same && button.dataset.shape === round.views[0].shape));
       const shapes = round.views.map(view => shapeById.get(view.shape));
@@ -660,6 +695,31 @@
           saved.append(button);
         }
       }
+    }
+    for (const colour of colours) {
+      const card = document.createElement("article");
+      card.className = "palette-card";
+      card.dataset.colour = colour.id;
+      paint(card, colour.source);
+      card.innerHTML = `<button type="button" class="palette-preview" aria-label="Compare ${colour.name} with the original pink">
+          ${appIcon("lift", "mac")}${appIcon("lift", "android")}
+        </button><div class="palette-label"><h3>${colour.name}</h3>
+          <button type="button" class="star" aria-label="Favourite Lift-off in ${colour.name}">${uiIcon("star")}</button></div>`;
+      card.querySelector(".palette-preview").addEventListener("click", () => {
+        round.views = [{shape: "lift", colour: "guava"}, {shape: "lift", colour: colour.id}];
+        noteOpen.fill(false); displayRound(); persistRound();
+        byId("comparison-1").querySelector(".colour-choice").focus({preventScroll: true});
+        byId("comparisons").scrollIntoView({block: "center"});
+      });
+      card.querySelector(".star").addEventListener("click", () => togglePair({shape: "lift", colour: colour.id}));
+      byId("lift-colours").append(card);
+    }
+    function togglePair(view) {
+      const key = pairKey(view);
+      if (round.favourites.has(key)) round.favourites.delete(key);
+      else round.favourites.add(key);
+      displayRound(); persistRound();
+      byId("announce").textContent = pairName(view) + (round.favourites.has(key) ? " saved." : " removed.");
     }
     paint(byId("rabbits"), colours[0].source);
     for (const shape of silhouettes) {
@@ -699,13 +759,7 @@
           displayRound(); persistRound();
         });
       }
-      panel.querySelector(".pair-favourite").addEventListener("click", () => {
-        const view = round.views[side], key = pairKey(view);
-        if (round.favourites.has(key)) round.favourites.delete(key);
-        else round.favourites.add(key);
-        displayRound(); persistRound();
-        byId("announce").textContent = pairName(view) + (round.favourites.has(key) ? " saved." : " removed.");
-      });
+      panel.querySelector(".pair-favourite").addEventListener("click", () => togglePair(round.views[side]));
       panel.querySelector(".toggle-note").addEventListener("click", () => {
         noteOpen[side] = !noteOpen[side]; syncPairNotes(side, panel);
         if (noteOpen[side]) panel.querySelector("textarea").focus();
@@ -781,7 +835,7 @@
     byId("shortlist").addEventListener("click", () => { shortlistOnly = true; renderFilter() });
     function showMask() {
       for (const id of ["mask", "round-mask"]) byId(id).value = state.mask;
-      for (const id of ["concepts", "comparisons"]) byId(id).dataset.mask = state.mask;
+      for (const id of ["concepts", "comparisons", "lift-colours"]) byId(id).dataset.mask = state.mask;
     }
     for (const id of ["mask", "round-mask"]) byId(id).addEventListener("change", event => {
       state.mask = event.target.value; showMask(); persist();
