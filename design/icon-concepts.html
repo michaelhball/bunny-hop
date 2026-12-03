@@ -113,7 +113,7 @@
     .menu-light { background: #e6e5e9; color: #28272b }
     .menu-dark { background: #35343b; color: #fcfbff }
     .menu-mark { width: 18px; height: 18px }
-    .template-ears { --face: currentColor; --detail: currentColor }
+    .template-ears { --face: currentColor; --detail: currentColor; --ear-mask: none }
     .template-body { fill: currentColor; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round }
     .card-body { padding: 14px 17px 0 }
     .title-row { justify-content: space-between; gap: 8px }
@@ -181,6 +181,15 @@
     .ear-grid .mac-icon { width: 52px }
     .ear-label { display: flex; align-items: center; gap: 7px }
     .ear-ink { width: 13px; height: 13px; flex: none; border-radius: 50%; background: var(--detail); box-shadow: inset 0 0 0 1px #0002 }
+    .tonal-grid { margin-bottom: 12px }
+    .tonal-grid .palette-preview { min-height: 165px; background: #eae5dd; gap: clamp(5px, 1.1vw, 16px) }
+    .tonal-grid .mac-icon { width: clamp(68px, 8.6vw, 120px) }
+    .tonal-grid .android-icon { width: 40px }
+    .tonal-grid .palette-label { padding-block: 4px }
+    .tonal-grid .palette-label p { color: var(--muted); font-size: 11px; font-weight: 400; margin-top: 1px }
+    .previous-ears { margin: 0 0 24px; color: var(--muted); font-size: 12px }
+    .previous-ears summary { width: fit-content; padding: 8px 0 }
+    .previous-ears[open] .ear-grid { margin: 8px 0 0 }
     .round-links { display: flex; gap: 14px; flex-wrap: wrap }
     @media (max-width: 730px) {
       .palette-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
@@ -188,6 +197,8 @@
       .palette-label { padding-left: 8px }
       .palette-label h3 { font-size: 12px }
       .ear-grid .mac-icon { width: 40px }
+      .tonal-grid .palette-preview { min-height: 112px }
+      .tonal-grid .android-icon { width: 32px }
     }
     .rabbits { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px }
     .rabbit { min-width: 0; padding: 8px 5px 7px; color: var(--ink); background: #f3eceb; border: 1px solid #dcd0ce;
@@ -298,7 +309,11 @@
     <defs>
       <path id="ear-l" d="M205.43 253.03C147.93 198.18 93.13 92.12 146.98 69.26C200.83 46.41 239.06 159.5 238.57 238.97Z"/>
       <path id="ear-r" d="M273.43 238.97C272.94 159.5 311.17 46.41 365.02 69.26C418.87 92.12 364.07 198.18 306.57 253.03Z"/>
-      <g id="family-ears">
+      <mask id="open-ear-centres" maskUnits="userSpaceOnUse" x="0" y="0" width="512" height="512">
+        <rect width="512" height="512" fill="white"/>
+        <g fill="black"><use href="#ear-l-inner"/><use href="#ear-r-inner"/></g>
+      </mask>
+      <g id="family-ears" style="mask:var(--ear-mask,none)">
         <g fill="var(--face)"><use href="#ear-l"/><use href="#ear-r"/></g>
         <g fill="var(--detail)">
           <path id="ear-l-inner" d="M202.46 199.97C194.73 203.26 168.97 172.25 153.88 136.71C145.3 116.5 146.59 96.59 156.75 92.28C166.91 87.96 182.12 100.87 190.7 121.08C205.79 156.62 210.2 196.69 202.46 199.97Z"/>
@@ -484,8 +499,11 @@
         <h2 class="section-heading" id="ear-title">Raspberry and cream · inner ears</h2>
         <a class="section-link" href="#lift-off">Full icon palettes</a>
       </div>
-      <p class="round-intro">Each close-up sits beside the full icon. Tap one to compare it with the original pink ears.</p>
-      <div class="palette-grid ear-grid" id="ear-options"></div>
+      <p class="round-intro">Compare the ear finish on a large icon and a small launcher icon. Tap either for a closer look beside the original.</p>
+      <div class="palette-grid tonal-grid" id="ear-finishes" data-mask="circle"></div>
+      <details class="previous-ears"><summary>Earlier ear colours</summary>
+        <div class="palette-grid ear-grid" id="ear-options"></div>
+      </details>
     </section>
     <section class="round" id="lift-off" aria-labelledby="lift-title">
       <div class="round-heading">
@@ -595,7 +613,16 @@
     ].map(([id, label, detail]) => ({
       id: "berry-" + id, label, name: "Raspberry and cream · " + label + " ears", source: {...raspberry.source, detail}
     }));
-    const allColours = [...colours, ...earColours];
+    const earFinishes = [
+      {id: "open", label: "Cut-out", description: "Raspberry shows through", detail: raspberry.source.cut, earMask: "url(#open-ear-centres)"},
+      {id: "parchment", label: "Parchment", description: "A soft fold in the cream", detail: "#cdbda6"},
+      {id: "aubergine", label: "Aubergine", description: "Deep purple with a warm undertone", detail: "#46273e"},
+      {id: "juniper", label: "Juniper", description: "A smoky green against the berry", detail: "#40584d"}
+    ].map(({id, label, description, detail, earMask}) => ({
+      id: "berry-" + id, label, description, name: "Raspberry and cream · " + label,
+      source: {...raspberry.source, detail, earMask}
+    }));
+    const allColours = [...colours, ...earColours, ...earFinishes];
     const shapeById = new Map(silhouettes.map(shape => [shape.id, shape]));
     const colourById = new Map(allColours.map(colour => [colour.id, colour]));
     const pairKey = view => view.shape + "/" + view.colour;
@@ -656,6 +683,7 @@
     }
     function paint(element, palette) {
       for (const key of ["top", "bottom", "face", "detail", "cut", "stage"]) element.style.setProperty("--" + key, palette[key]);
+      element.style.setProperty("--ear-mask", palette.earMask || "none");
     }
     function proofs(id, label) {
       return `<div class="stage" role="group" aria-label="${label}">
@@ -750,6 +778,16 @@
       const closeUp = '<svg aria-hidden="true" class="ear-detail" viewBox="32 2 58 48"><use href="#lift" width="128" height="128"/></svg>';
       const label = '<span class="ear-label"><span class="ear-ink" aria-hidden="true"></span>' + colour.label + '</span>';
       byId("ear-options").append(paletteCard(colour, raspberry, closeUp + appIcon("lift", "mac"), label));
+    }
+    for (const finish of earFinishes) {
+      const card = paletteCard(finish, raspberry, appIcon("lift", "mac") + appIcon("lift", "android"), finish.label);
+      const detail = document.createElement("p");
+      detail.textContent = finish.description;
+      const caption = document.createElement("div");
+      const label = card.querySelector("h3");
+      label.replaceWith(caption);
+      caption.append(label, detail);
+      byId("ear-finishes").append(card);
     }
     function togglePair(view) {
       const key = pairKey(view);
@@ -872,7 +910,7 @@
     byId("shortlist").addEventListener("click", () => { shortlistOnly = true; renderFilter() });
     function showMask() {
       for (const id of ["mask", "round-mask"]) byId(id).value = state.mask;
-      for (const id of ["concepts", "comparisons", "lift-colours"]) byId(id).dataset.mask = state.mask;
+      for (const id of ["concepts", "comparisons", "lift-colours", "ear-finishes"]) byId(id).dataset.mask = state.mask;
     }
     for (const id of ["mask", "round-mask"]) byId(id).addEventListener("change", event => {
       state.mask = event.target.value; showMask(); persist();
