@@ -38,6 +38,15 @@ def tap(label, scroll=False):
     left, top, right, bottom = map(int, re.findall(r"\d+", wait_for_text(label, scroll).get("bounds")))
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
 
+def expect_rotation(label, expected):
+    for _ in range(4):
+        wait_for_text(label)
+        tree = ElementTree.fromstring(adb("shell", "cat", "/data/local/tmp/bunny-hop-ui.xml"))
+        if tree.get("rotation") == expected:
+            return
+        time.sleep(.25)
+    raise AssertionError(f"{label!r} rotated to {tree.get('rotation')}, expected {expected}")
+
 
 if __name__ == "__main__":
     assert adb("shell", "getprop", "ro.kernel.qemu") == "1", "Use a disposable emulator."
@@ -45,17 +54,20 @@ if __name__ == "__main__":
     adb("shell", "pm", "clear", "dev.bunnyhop")
     adb("shell", "pm", "grant", "dev.bunnyhop", "android.permission.CAMERA")
     rotation = adb("shell", "wm", "user-rotation").split()
-    adb("shell", "wm", "user-rotation", "lock", "0")
+    prompt = "Scan the QR code in the bunny hop Mac menu"
     try:
         adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
-        tap("Pair Mac")
-        tap("Scan Mac QR code")
-        wait_for_text("Scan the QR code in the bunny hop Mac menu")
-        tree = ElementTree.fromstring(adb("shell", "cat", "/data/local/tmp/bunny-hop-ui.xml"))
-        assert tree.get("rotation") == "0", "Scanner rotated away from the user's portrait setting."
-        assert adb("shell", "pidof", "dev.bunnyhop"), "Scanner process exited."
-        adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        wait_for_text("Pair Mac")
-        print("Scanner stayed in portrait, showed the preview, and returned to the deck.")
+        for orientation in ("0", "1"):
+            adb("shell", "wm", "user-rotation", "lock", orientation)
+            expect_rotation("Pair Mac", orientation)
+            tap("Pair Mac")
+            tap("Scan Mac QR code")
+            expect_rotation(prompt, orientation)
+            if orientation == "1":
+                adb("shell", "wm", "user-rotation", "lock", "0")
+                expect_rotation(prompt, "0")
+            adb("shell", "input", "keyevent", "KEYCODE_BACK")
+            wait_for_text("Pair Mac")
+        print("Scanner matched the deck in portrait and landscape, rotated live, and returned to the deck.")
     finally:
         adb("shell", "wm", "user-rotation", *rotation)

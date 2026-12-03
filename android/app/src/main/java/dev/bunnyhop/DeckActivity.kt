@@ -17,7 +17,6 @@ import android.view.View
 import android.view.WindowInsets
 import android.widget.*
 import com.google.zxing.client.android.Intents
-import com.journeyapps.barcodescanner.CaptureActivity
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.ArrayDeque
@@ -293,7 +292,7 @@ class DeckActivity : Activity() {
     private fun pairingMenu() {
         menu("Pair Mac", listOf("Scan Mac QR code", "Paste pairing link")) { i ->
             when (i) {
-                0 -> startActivityForResult(Intent(this, CaptureActivity::class.java).apply {
+                0 -> startActivityForResult(Intent(this, PairScannerActivity::class.java).apply {
                     action = "com.google.zxing.client.android.SCAN"
                     putExtra(Intents.Scan.ORIENTATION_LOCKED, false)
                     putExtra("SCAN_FORMATS", "QR_CODE")
