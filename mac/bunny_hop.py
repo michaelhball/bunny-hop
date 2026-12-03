@@ -8,6 +8,7 @@ import unicodedata
 from pathlib import Path
 from threading import Lock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import NamedTuple
 
 if __package__:
     from . import claude_activity, conversations
@@ -44,6 +45,12 @@ class ChooseTmuxClient(ValueError):
     pass
 
 
+class TmuxClient(NamedTuple):
+    target: str
+    identity: str
+    session_name: str = ""
+
+
 class Deck:
     def __init__(self, client, terminal, browser):
         self.client = client
@@ -55,11 +62,14 @@ class Deck:
         self.mac_apps = ScriptWorker(Path(__file__).with_name("mac_apps.js"))
         self.claude = claude_activity.ClaudeActivity()
 
-    def clients(self, expected_server=None):
-        args = ["list-clients", "-F", CLIENT_FORMAT]
+    def clients(self, expected_server=None, *, include_session_name=False):
+        fmt = CLIENT_FORMAT + ("\t#{client_session}" if include_session_name else "")
+        args = ["list-clients", "-F", fmt]
         if expected_server:
             args = ["display-message", "-p", TMUX_SERVER, ";", *args]
-        rows = run("tmux", *args).splitlines()
+        # tmux separates records with LF. Other Unicode line separators may be
+        # part of a name and must not break its association with the client tty.
+        rows = run("tmux", *args).split("\n")
         if expected_server and (not rows or rows.pop(0) != expected_server):
             raise ValueError("This tmux server restarted. Pin the window again.")
         return self.parse_clients(rows)
@@ -68,8 +78,9 @@ class Deck:
     def parse_clients(rows):
         clients = {}
         for row in rows:
-            tty, target, identity = row.split("\t")
-            clients[tty] = (target, identity)
+            if row:
+                tty, target, identity, *session_name = row.split("\t", 3)
+                clients[tty] = TmuxClient(target, identity, *session_name)
         return clients
 
     def choose_client(self, clients):
@@ -84,21 +95,26 @@ class Deck:
     def discover_tabs(self):
         rows = json.loads(run("osascript", "-l", "JavaScript", ITERM_SCRIPT))
         try:
-            clients = self.clients()
+            clients = self.clients(include_session_name=True)
         except ValueError:
             clients = {}
+        items = []
         for tab in rows:
             client = clients.get(tab["tty"])
-            tab["client"] = client[1] if client else None
+            tab["client"] = client.identity if client else None
+            item = {"id": tab["id"], "name": tab["name"], "location": tab["location"], "tmux": client is not None}
+            if client and client.session_name:
+                item["sessionName"] = client.session_name
+            items.append(item)
         self.tabs = {tab["id"]: tab for tab in rows}
-        return {"tabs": [{"id": tab["id"], "name": tab["name"], "location": tab["location"],
-                          "tmux": tab["client"] is not None} for tab in rows]}
+        return {"tabs": items}
 
     def source_tab(self, source, clients):
         if self.tabs is None:
             self.discover_tabs()
         tab = self.tabs.get(source)
-        if not tab or not tab["client"] or clients.get(tab["tty"], (None, None))[1] != tab["client"]:
+        client = clients.get(tab["tty"]) if tab else None
+        if client is None or client.identity != tab["client"]:
             raise ChooseTmuxClient("The chosen tmux client is no longer attached.")
         return tab
 
@@ -128,10 +144,10 @@ class Deck:
             # tmux executes both queries with a single connection to its server.
             rows = run("tmux", "list-clients", "-F", "client\t" + CLIENT_FORMAT, ";",
                        "list-windows", "-a", "-F", "\t".join(("window", WINDOW_FORMAT, TMUX_SERVER,
-                                                                PANE_TERMINALS))).splitlines()
+                                                                PANE_TERMINALS))).split("\n")
             clients = self.parse_clients(row[7:] for row in rows if row.startswith("client\t"))
             client = self.source_tab(source, clients)["tty"] if source else self.choose_client(clients)
-            active = clients[client][0]
+            active = clients[client].target
             session_prefix = active.split(":", 1)[0] + ":"
             terminals = {}
             window_panes = {}
@@ -201,11 +217,11 @@ class Deck:
         clients = self.clients(expected_server)
         if source:
             client = self.source_tab(source, clients)["tty"]
-            if clients[client][0].partition(":")[0] != target.partition(":")[0]:
+            if clients[client].target.partition(":")[0] != target.partition(":")[0]:
                 raise ValueError("The tmux session changed. Refresh and try again.")
         else:
             client = self.choose_client(clients)
-        return client, clients[client][1]
+        return client, clients[client].identity
 
     def rename_window(self, target, name, source=None, expected_server=None):
         if (not TARGET.fullmatch(target) or not isinstance(name, str) or not name.strip()

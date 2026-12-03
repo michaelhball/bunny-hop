@@ -64,6 +64,13 @@ class TmuxIntegrationTest(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         deck.rename_window(second, "Already closed")
                     self.assertEqual([w["target"] for w in deck.state()["windows"] if w["active"]], [first])
+                    tty = os.ttyname(slave)
+                    original = deck.clients(include_session_name=True)[tty]
+                    self.assertEqual(original.session_name, "test")
+                    session = "R&D #1; 資料 🐇"
+                    tmux("rename-session", "-t", first.partition(":")[0], session)
+                    renamed = deck.clients(include_session_name=True)[tty]
+                    self.assertEqual((renamed.session_name, renamed.identity), (session, original.identity))
             finally:
                 tmux("kill-server")
                 os.close(master)

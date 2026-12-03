@@ -55,6 +55,25 @@ class BridgeTest(unittest.TestCase):
         with patch.object(bridge, "run", return_value="client\t/dev/a\t$1:@1\t1/1\nclient\t/dev/b\t$2:@2\t2/2"):
             self.assertTrue(self.server.deck.state()["needsTmuxClient"])
 
+    @patch.object(bridge, "run")
+    def test_tab_picker_matches_session_names_by_tty_and_keeps_iterm_titles(self, run):
+        names = ["R&D 🐇 #1; café", "資料\u2028Q \\ #{literal} | \"two\""]
+        rows = [
+            {"id": "a", "tty": "/dev/a", "name": "ssh", "location": "Window 1 · Tab 1"},
+            {"id": "b", "tty": "/dev/b", "name": "ssh", "location": "Window 2 · Tab 2"},
+            {"id": "c", "tty": "/dev/c", "name": "notes", "location": "Window 3 · Tab 1"},
+        ]
+        run.side_effect = [json.dumps(rows), f"/dev/b\t$2:@2\t2/2\t{names[1]}\n/dev/a\t$1:@1\t1/1\t{names[0]}"]
+        status, response = self.send("GET", "/tabs")
+        self.assertEqual(status, 200)
+        expected = [{"id": row["id"], "name": row["name"], "location": row["location"], "tmux": i < 2}
+                    for i, row in enumerate(rows)]
+        for item, name in zip(expected, names):
+            item["sessionName"] = name
+        self.assertEqual(response["tabs"], expected)
+        self.assertEqual(run.call_count, 2)
+        run.assert_called_with("tmux", "list-clients", "-F", bridge.CLIENT_FORMAT + "\t#{client_session}")
+
     def test_only_authenticated_rename_accepts_a_bounded_json_name(self):
         route = "/window/$1:@2/rename"
         data = json.dumps({"name": "資料 · bunny 🐇"}).encode()
