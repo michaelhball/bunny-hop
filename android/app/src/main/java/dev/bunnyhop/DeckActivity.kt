@@ -2,21 +2,29 @@ package dev.bunnyhop
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Dialog
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.KeyEvent
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowInsets
+import android.view.Window
+import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
 import android.widget.*
+import android.text.Editable
 import android.text.TextUtils
+import android.text.TextWatcher
 import com.google.zxing.client.android.Intents
 import org.json.JSONArray
 import org.json.JSONObject
@@ -44,7 +52,7 @@ class DeckActivity : Activity() {
     private var previous = ""
     private var actionNotice = ""
     private var tmuxNotice = ""
-    private data class Command(val route: String, val body: JSONObject?)
+    private data class Command(val route: String, val name: String?, val finished: ((String?) -> Unit)?)
     private val pending = ArrayDeque<Command>()
     private val icons by lazy { AppIcons(java.io.File(cacheDir, "app-icons")) }
     private val reader = Executors.newSingleThreadExecutor()
@@ -62,6 +70,7 @@ class DeckActivity : Activity() {
     private lateinit var windows: LinearLayout
     private lateinit var pins: LinearLayout
     private val windowTiles = mutableMapOf<String, WindowTile>()
+    private val pinnedWindows = mutableMapOf<String, TmuxTile>()
     private lateinit var dictate: Button
     private var columns = 1
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
@@ -216,54 +225,105 @@ class DeckActivity : Activity() {
         setTypeface(typeface, Typeface.BOLD); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
     }
 
-    private inner class WindowTile(val target: String) : Tile() {
-        var pinRoute = ""
-            private set
+    private enum class ClaudeStatus(val label: String, val color: Int) {
+        BUSY("Working", 0xff91caff.toInt()),
+        WAITING("Needs input", 0xffffcc7c.toInt()),
+        IDLE("Ready", 0xffa3d8b2.toInt());
+
+        companion object {
+            fun parse(value: String) = when (value) {
+                "busy" -> BUSY
+                "waiting" -> WAITING
+                "idle" -> IDLE
+                else -> null
+            }
+        }
+    }
+
+    private open inner class TmuxTile : Tile() {
         private val title = tileTitle()
         private val detail = label("", 12, muted).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
-        private var name = ""
+        private val activityLabel = label("", 13).apply {
+            compoundDrawablePadding = dp(6)
+            visibility = View.GONE
+        }
+        var activity: ClaudeStatus? = null
+            private set
         init {
             orientation = LinearLayout.VERTICAL
             addView(title); addView(detail)
-            setOnClickListener { action("/window/$target") }
-            setOnLongClickListener {
-                renameWindow("/window/$target", name); true
+            addView(activityLabel, params().apply { topMargin = dp(3) })
+        }
+        fun bind(name: String, subtitle: String, selected: Boolean = false) {
+            if (title.text != name) title.text = name
+            if (detail.text != subtitle) detail.text = subtitle
+            if (isSelected != selected) {
+                isSelected = selected
+                title.setTextColor(if (selected) pink else Color.WHITE)
+                val fill = background(card).apply { if (selected) setStroke(dp(2), pink) }
+                background = RippleDrawable(ColorStateList.valueOf(0x33ffffff), fill, null)
             }
+            describe()
+        }
+        fun showActivity(next: ClaudeStatus?) {
+            if (activity == next) return
+            activity = next
+            activityLabel.visibility = if (next == null) View.GONE else View.VISIBLE
+            if (next != null) {
+                val dot = background(next.color, 4).apply { setBounds(0, 0, dp(8), dp(8)) }
+                activityLabel.setCompoundDrawablesRelative(dot, null, null, null)
+                activityLabel.text = next.label
+                activityLabel.setTextColor(next.color)
+            }
+            describe()
+        }
+        private fun describe() {
+            contentDescription = "${title.text}, ${detail.text}" + (activity?.let { ", Claude " + it.label } ?: "")
+        }
+    }
+
+    private inner class WindowTile(val target: String) : TmuxTile() {
+        var pinRoute = ""
+            private set
+        private var name = ""
+        private fun route() = pinRoute.ifEmpty { "/window/$target" }
+        init {
+            setOnClickListener { action(route()) }
+            setOnLongClickListener { renameWindow(route(), name); true }
         }
         fun update(window: JSONObject) {
             pinRoute = window.string("pinRoute")
             name = window.string("name")
-            val active = window.optBoolean("active")
-            title.text = (if (active) "●  " else "") + name
-            title.setTextColor(if (active) pink else Color.WHITE)
-            detail.text = window.string("detail")
-            isSelected = active
-            contentDescription = "$name, ${detail.text}"
+            bind(name, window.string("detail"), window.optBoolean("active"))
+            showActivity(ClaudeStatus.parse(window.string("claudeStatus")))
         }
     }
 
     private fun renderPins() {
+        pinnedWindows.clear()
         if (page < 0) { pins.removeAllViews(); return }
         val tiles = deck.pins(page).objects().mapIndexed { index, entry ->
             val route = entry.string("route")
             val name = entry.string("label")
             val kind = entry.string("kind")
-            val tile = Tile().apply {
+            val tile = (if (route.startsWith("/tmux/")) TmuxTile() else Tile()).apply {
                 contentDescription = "$name, $kind"
                 setOnClickListener { action(route) }
                 setOnLongClickListener { editPin(index); true }
                 isEnabled = connected
             }
             val app = if (route.startsWith("/apps/")) route.removePrefix("/apps/").substringBefore('/') else ""
-            val title = tileTitle().apply { text = name }
-            if (app.isNotEmpty()) {
+            if (tile is TmuxTile) {
+                tile.bind(name, kind)
+                pinnedWindows[route] = tile
+            } else if (app.isNotEmpty()) {
                 val icon = ImageView(this).apply {
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     visibility = View.GONE
                 }
                 tile.addView(icon, params(dp(36), dp(36)).apply { marginEnd = dp(8) })
-                tile.addView(title, params(0, -2).apply { weight = 1f })
+                tile.addView(tileTitle().apply { text = name }, params(0, -2).apply { weight = 1f })
                 mac?.let { connection ->
                     icons.load(connection, app) { bitmap ->
                         if (mac === connection) { icon.setImageBitmap(bitmap); icon.visibility = View.VISIBLE }
@@ -271,12 +331,20 @@ class DeckActivity : Activity() {
                 }
             } else {
                 tile.orientation = LinearLayout.VERTICAL
-                tile.addView(label(kind, 12, pink)); tile.addView(title)
+                tile.addView(label(kind, 12, pink)); tile.addView(tileTitle().apply { text = name })
             }
             tile
         }
         layoutTiles(pins, tiles)
+        updatePinnedActivity()
         layoutLiveWindows()
+    }
+
+    private fun updatePinnedActivity() {
+        for ((route, tile) in pinnedWindows) {
+            val live = windowTiles[route.substringAfterLast('/')]?.takeIf { it.pinRoute == route }
+            tile.showActivity(live?.activity)
+        }
     }
 
     private fun layoutLiveWindows() {
@@ -309,14 +377,88 @@ class DeckActivity : Activity() {
     private fun message(title: String, value: String) {
         AlertDialog.Builder(this).setTitle(title).setMessage(value).setPositiveButton("OK", null).show()
     }
-    private fun input(title: String, value: String = "", accept: (String) -> Unit) {
-        val field = EditText(this).apply { setSingleLine(); setText(value); selectAll() }
-        val dialog = AlertDialog.Builder(this).setTitle(title).setView(field).setPositiveButton("Save") { _, _ ->
-            field.text.toString().trim().takeIf { it.isNotEmpty() }?.let(accept)
-        }.setNegativeButton("Cancel", null).create()
-        dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE)
+    private fun input(title: String, value: String = "", hint: String = "Name", accept: (String) -> Unit) {
+        editor(title, value, hint) { text, finish -> finish(null); accept(text) }
+    }
+
+    private fun editor(title: String, initial: String, hint: String, saveValue: (String, (String?) -> Unit) -> Unit) {
+        val dialog = Dialog(this).apply { requestWindowFeature(Window.FEATURE_NO_TITLE); setTitle(title) }
+        val panel = column().apply {
+            setPadding(dp(22), dp(22), dp(22), dp(18))
+            background = background(Color.rgb(38, 32, 43), 22)
+        }
+        panel.addView(label(title, 23).apply { setTypeface(typeface, Typeface.BOLD) })
+        val field = EditText(this).apply {
+            setSingleLine()
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
+                EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            this.hint = hint
+            textSize = 19f; setTextColor(Color.WHITE); setHintTextColor(muted)
+            setPadding(dp(14), dp(12), dp(14), dp(12)); minimumHeight = dp(54)
+            fun outline(focused: Boolean) = background(paper).apply {
+                setStroke(dp(if (focused) 2 else 1), if (focused) pink else muted)
+            }
+            background = outline(false)
+            setOnFocusChangeListener { _, focused -> background = outline(focused) }
+            setText(initial); setSelectAllOnFocus(true)
+        }
+        panel.addView(field, params().apply { topMargin = dp(18) })
+        val feedback = label("", 14, Color.rgb(255, 178, 169)).apply {
+            visibility = View.GONE; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        panel.addView(feedback, params().apply { topMargin = dp(8) })
+        field.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) { feedback.visibility = View.GONE }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+        val actions = LinearLayout(this).apply { gravity = Gravity.END }
+        val cancel = button("Cancel") { dialog.dismiss() }
+        val save = button("Save", pink) {}
+        for (control in listOf(cancel, save)) {
+            control.minHeight = dp(48)
+            actions.addView(control, params(-2, -2).apply { marginStart = dp(8) })
+        }
+        panel.addView(actions, params().apply { topMargin = dp(18) })
+        dialog.setContentView(ScrollView(this).apply { addView(panel); isVerticalScrollBarEnabled = false })
+        val window = requireNotNull(dialog.window)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
+            WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        fun error(message: String) {
+            feedback.text = message; feedback.visibility = View.VISIBLE
+            field.requestFocus()
+        }
+        fun busy(saving: Boolean) {
+            save.isEnabled = !saving; cancel.isEnabled = !saving
+            dialog.setCancelable(!saving)
+            save.text = if (saving) "Saving…" else "Save"
+        }
+        fun submit() {
+            if (!dialog.isShowing || !save.isEnabled) return
+            val text = field.text.toString().trim()
+            if (text.isEmpty()) { error("Enter a value to save."); return }
+            busy(true)
+            saveValue(text) { failure ->
+                if (dialog.isShowing && !isDestroyed) {
+                    if (failure == null && field.text.toString().trim() == text) dialog.dismiss()
+                    else { busy(false); if (failure != null) error(failure) }
+                }
+            }
+        }
+        save.setOnClickListener { submit() }
+        field.setOnEditorActionListener { _, action, event ->
+            val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER || event?.keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+            if (action == EditorInfo.IME_ACTION_DONE || enter) {
+                if (event == null || (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0)) submit()
+                true
+            } else false
+        }
+        field.requestFocus()
         dialog.show()
-        field.requestFocus(); field.selectAll()
+        window.setLayout(minOf(dp(440), resources.displayMetrics.widthPixels - dp(32)), WindowManager.LayoutParams.WRAP_CONTENT)
+        field.selectAll()
     }
     private fun openSetup() {
         val choices = listOf("Choose tmux tab", "Pair Mac", "Connection details")
@@ -326,7 +468,7 @@ class DeckActivity : Activity() {
                 menu("Tab running tmux", listOf("Automatic (single tmux client)") + tabs.map(::tabLabel)) { i ->
                     source = if (i == 0) "" else tabs[i - 1].string("id")
                     prefs.edit().putString("tmuxSource", source).apply()
-                    generation++; pending.clear(); controls(false); showPage(page); refreshState()
+                    generation++; discardPending(); controls(false); showPage(page); refreshState()
                 }
             }
             "Connection details" -> mac?.let {
@@ -432,9 +574,14 @@ class DeckActivity : Activity() {
         deck.addPin(target, pin(name, kind, route)); showPage(target)
     }
     private fun renameWindow(route: String, name: String) {
-        val session = generation
-        input("Rename tmux window", name) { value ->
-            if (session == generation && value != name) action("$route/rename", JSONObject().put("name", value))
+        val connection = mac
+        val selected = source
+        editor("Rename tmux window", name, "Window name") { value, finish ->
+            when {
+                connection !== mac || selected != source -> finish("The tmux connection changed. Open the window again.")
+                value.codePointCount(0, value.length) > 128 -> finish("Use 128 characters or fewer.")
+                else -> action("$route/rename", value, finish)
+            }
         }
     }
     private fun editPin(index: Int) {
@@ -472,7 +619,7 @@ class DeckActivity : Activity() {
                     putExtra("SCAN_FORMATS", "QR_CODE")
                     putExtra("PROMPT_MESSAGE", "Scan the QR code in the bunny hop Mac menu")
                 }, 7)
-                else -> input("Paste Mac pairing link") { confirmPair(it) }
+                else -> input("Paste Mac pairing link", hint = "bunnyhop://pair?…") { confirmPair(it) }
             }
         }
     }
@@ -496,14 +643,17 @@ class DeckActivity : Activity() {
         }
     }
     private fun useConnection(connection: MacConnection?) {
-        generation++; pending.clear(); mac = connection; controls(false)
+        generation++; discardPending(); mac = connection; controls(false)
         setup.text = if (mac == null) "Pair Mac" else "Setup"
         actionNotice = ""; notice(""); renderPins(); refreshState()
     }
 
-    private fun action(route: String, body: JSONObject? = null) {
-        if (!visible || !connected) return
-        pending.addLast(Command(route, body)); revision++; ui.removeCallbacks(refresh); sendNext()
+    private fun discardPending() {
+        while (pending.isNotEmpty()) pending.removeFirst().finished?.invoke("The request was interrupted. Try again.")
+    }
+    private fun action(route: String, name: String? = null, finished: ((String?) -> Unit)? = null) {
+        if (!visible || !connected) { finished?.invoke("Reconnect to your Mac and try again."); return }
+        pending.addLast(Command(route, name, finished)); revision++; ui.removeCallbacks(refresh); sendNext()
     }
     private fun sendNext() {
         val connection = mac ?: return
@@ -511,15 +661,30 @@ class DeckActivity : Activity() {
         sending = true
         val command = pending.removeFirst(); val session = generation; val selected = source
         commands.execute {
-            val result = runCatching { connection.request(command.route, true, selected, command.body) }
+            val result = runCatching {
+                val body = command.name?.let { JSONObject().put("name", it) }
+                val reply = connection.request(command.route, true, selected, body)
+                if (command.name != null) {
+                    // Older companions acknowledge the edit with {}. Read their
+                    // list once so both versions confirm the real tmux name.
+                    val actual = if (reply.has("name")) reply.string("name") else {
+                        val route = command.route.removeSuffix("/rename")
+                        connection.request("/state", source = selected).getJSONArray("windows").objects()
+                            .firstOrNull { it.string("pinRoute") == route || "/window/" + it.string("target") == route }
+                            ?.string("name")
+                    }
+                    if (actual != command.name) throw MacError("Couldn’t confirm the window name on your Mac. Try again.", 409)
+                }
+            }
             ui.post {
                 sending = false
+                val failure = result.exceptionOrNull()
                 if (visible && generation == session) {
-                    val failure = result.exceptionOrNull()
-                    if (failure != null && failure !is MacError) pending.clear()
-                    actionNotice = failure?.let(::errorText).orEmpty()
+                    if (failure != null && failure !is MacError) discardPending()
+                    actionNotice = if (command.finished == null) failure?.let(::errorText).orEmpty() else ""
                     notice(actionNotice)
                 }
+                command.finished?.invoke(failure?.let(::errorText))
                 if (pending.isNotEmpty()) sendNext() else schedule(0)
             }
         }
@@ -575,7 +740,7 @@ class DeckActivity : Activity() {
                 windowTiles.clear(); tiles.associateByTo(windowTiles) { it.target }
                 layoutLiveWindows()
             }
-            if (deck.updateWindowNames(entries)) renderPins()
+            if (deck.updateWindowNames(entries)) renderPins() else updatePinnedActivity()
         }
         if (!connected) renderPins()
         controls(true)
@@ -586,6 +751,11 @@ class DeckActivity : Activity() {
     }
     private fun pageNotice() = actionNotice.ifEmpty { if (deck.live(page)) tmuxNotice else "" }
     private fun controls(enabled: Boolean) {
+        if (!enabled && connected) {
+            previous = ""
+            windowTiles.values.forEach { it.showActivity(null) }
+            updatePinnedActivity()
+        }
         connected = enabled
         val description = if (enabled) "Connected to Mac" else if (mac == null) "Mac unpaired" else "Mac disconnected"
         if (indicator.contentDescription != description) {
@@ -602,6 +772,6 @@ class DeckActivity : Activity() {
     }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("page", page) }
     override fun onResume() { super.onResume(); visible = true; refreshState() }
-    override fun onPause() { visible = false; generation++; pending.clear(); ui.removeCallbacks(refresh); super.onPause() }
+    override fun onPause() { visible = false; generation++; discardPending(); ui.removeCallbacks(refresh); super.onPause() }
     override fun onDestroy() { icons.close(); commands.shutdownNow(); reader.shutdownNow(); config.shutdownNow(); super.onDestroy() }
 }

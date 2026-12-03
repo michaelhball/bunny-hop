@@ -44,12 +44,14 @@ class TmuxIntegrationTest(unittest.TestCase):
                     return original_run("tmux", "-S", socket, *args)
 
                 deck = bridge.Deck(None, "Terminal", None)
-                with patch.object(bridge, "run", isolated_run), patch.object(deck, "activate"):
+                with patch.object(bridge, "run", isolated_run), patch.object(deck, "activate"), \
+                        patch.object(deck.claude, "snapshot", return_value={}):
                     self.assertEqual([w["target"] for w in deck.state()["windows"]], [first, second])
-                    deck.rename_window(second, "-bunny #{session_name} 🐇;")
+                    name = r"-bunny #{session_name} 🐇\test;"
+                    self.assertEqual(deck.rename_window(second, name), name)
                     state = deck.state()["windows"]
                     self.assertEqual([(w["name"], w["active"]) for w in state],
-                                     [("First", True), ("-bunny #{session_name} 🐇;", False)])
+                                     [("First", True), (name, False)])
                     self.assertEqual(tmux("display", "-p", "-t", second, "#{session_name}"), "test")
                     deck.action(state[1]["pinRoute"])
                     deck.rename_window(second, "Renamed")

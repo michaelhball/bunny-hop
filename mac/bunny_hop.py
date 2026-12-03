@@ -10,10 +10,10 @@ from threading import Lock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 if __package__:
-    from . import conversations
+    from . import claude_activity, conversations
     from .iterm_focus import ItermFocus, ScriptWorker
 else:
-    import conversations
+    import claude_activity, conversations
     from iterm_focus import ItermFocus, ScriptWorker
 
 TARGET = re.compile(r"\$[0-9]+:@[0-9]+")
@@ -27,6 +27,7 @@ SESSION_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 APPS = {"slack": "com.tinyspeck.slackmacgap", "codex": "com.openai.codex"}
 CLIENT_FORMAT = "#{client_tty}\t#{session_id}:#{window_id}\t#{client_pid}/#{client_created}"
 WINDOW_FORMAT = "#{session_id}:#{window_id}\t#{session_name}\t#{window_index}\t#{window_name}\t#{pane_current_command}"
+PANE_TERMINALS = "#{P:#{pane_id}=#{pane_tty} }"
 
 
 def run(*args):
@@ -48,6 +49,7 @@ class Deck:
         self.tabs = None
         self.focus = ItermFocus(ITERM_SCRIPT)
         self.mac_apps = ScriptWorker(Path(__file__).with_name("mac_apps.js"))
+        self.claude = claude_activity.ClaudeActivity()
 
     def clients(self, expected_server=None):
         args = ["list-clients", "-F", CLIENT_FORMAT]
@@ -121,26 +123,41 @@ class Deck:
         try:
             # tmux executes both queries with a single connection to its server.
             rows = run("tmux", "list-clients", "-F", "client\t" + CLIENT_FORMAT, ";",
-                       "list-windows", "-a", "-F", "window\t" + WINDOW_FORMAT + "\t" + TMUX_SERVER).splitlines()
+                       "list-windows", "-a", "-F", "\t".join(("window", WINDOW_FORMAT, TMUX_SERVER,
+                                                                PANE_TERMINALS))).splitlines()
             clients = self.parse_clients(row[7:] for row in rows if row.startswith("client\t"))
             client = self.source_tab(source, clients)["tty"] if source else self.choose_client(clients)
             active = clients[client][0]
             session_prefix = active.split(":", 1)[0] + ":"
+            terminals = {}
+            window_panes = {}
             for row in rows:
                 if not row.startswith("window\t"):
                     continue
                 line = row[len("window\t"):]
                 fields = line.split("\t")
-                if len(fields) != 6:
+                if len(fields) != 7:
                     continue
-                target, session, window, name, command, instance = fields
+                target, session, window, name, command, instance, pane_list = fields
                 if source and not target.startswith(session_prefix):
                     continue
-                item = dict(target=target, name=name, detail=f"{session}  ·  window {window}  ·  {command}",
+                item = dict(target=target, name=name.replace("\\\\", "\\"), detail=f"{session}  ·  window {window}  ·  {command}",
                             active=target == active)
                 if INSTANCE.fullmatch(instance):
                     item["pinRoute"] = f"/tmux/{instance}/{target}"
+                    window_panes[target] = []
+                    for entry in pane_list.split():
+                        pane, _, tty = entry.partition("=")
+                        if pane.startswith("%") and tty.startswith("/dev/"):
+                            identity = (instance, pane)
+                            terminals[tty] = identity
+                            window_panes[target].append(identity)
                 windows.append(item)
+            activity = self.claude.snapshot(terminals)
+            for item in windows:
+                status = claude_activity.most_urgent(activity.get(pane) for pane in window_panes.get(item["target"], ()))
+                if status:
+                    item["claudeStatus"] = status
         except ValueError as exc:
             notice = str(exc)
         return {"windows": windows, "notice": notice}
@@ -194,7 +211,11 @@ class Deck:
         literal = name.replace("#", "##")
         if literal.endswith(";"):
             literal = literal[:-1] + r"\;"
-        run("tmux", "rename-window", "-t", target, "--", literal)
+        actual = run("tmux", "rename-window", "-t", target, "--", literal, ";",
+                     "display-message", "-p", "-t", target, "#{window_name}").replace("\\\\", "\\")
+        if actual != name:
+            raise ValueError("tmux did not keep that name. Try again.")
+        return actual
 
     def action(self, path, source=None):
         pinned = PINNED_WINDOW.fullmatch(path)
@@ -279,14 +300,15 @@ class Handler(BaseHTTPRequestHandler):
             if source and not SESSION_ID.fullmatch(source):
                 raise ValueError("Invalid tmux source")
             if post:
+                response = {}
                 with self.server.deck.action_lock:
                     if pinned:
-                        self.server.deck.rename_window(pinned[2], data["name"], source, pinned[1])
+                        response["name"] = self.server.deck.rename_window(pinned[2], data["name"], source, pinned[1])
                     elif rename:
-                        self.server.deck.rename_window(rename[1], data["name"], source)
+                        response["name"] = self.server.deck.rename_window(rename[1], data["name"], source)
                     else:
                         self.server.deck.action(self.path, source)
-                self.reply(200, {})
+                self.reply(200, response)
             elif self.path == "/state":
                 self.reply(200, self.server.deck.state(source))
             elif self.path == "/apps" or self.path.startswith("/apps/"):

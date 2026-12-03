@@ -4,6 +4,7 @@ import re
 import json
 import tempfile
 import threading
+import time
 from pathlib import Path
 from unittest.mock import Mock
 from urllib.parse import urlencode
@@ -32,6 +33,38 @@ def present_invite(port, fingerprint, invite):
     tap("Pair")
 
 APK = "android/app/build/outputs/apk/debug/app-debug.apk"
+
+
+def screenshot(name):
+    dest = Path("android/app/build/smoke-screens")
+    dest.mkdir(parents=True, exist_ok=True)
+    remote = "/data/local/tmp/bunny-hop-preview.png"
+    adb("shell", "screencap", "-p", remote)
+    adb("pull", remote, str(dest / (name + ".png")))
+
+
+def tap_keyboard_done():
+    # Tap the lower right action key on the emulator's AOSP keyboard. Exercise
+    # the soft IME action itself, in addition to the hardware Enter test.
+    for _ in range(10):
+        display = adb("shell", "dumpsys", "window", "displays")
+        def frame(kind):
+            for line in display.splitlines():
+                if f"type={kind} " in line and "visible=true" in line:
+                    match = re.search(r"frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]", line)
+                    if match:
+                        return list(map(int, match.groups()))
+        ime, nav = frame("ime"), frame("navigationBars")
+        if ime:
+            left, top, right, bottom = ime
+            if nav and top < nav[1] < bottom:
+                bottom = nav[1]
+            x = left + (right - left) * 0.94
+            y = bottom - (bottom - top) * 0.12
+            adb("shell", "input", "tap", str(round(x)), str(round(y)))
+            return
+        time.sleep(.2)
+    raise AssertionError("The soft keyboard did not open")
 
 
 def verify_legacy_upgrade():
@@ -64,6 +97,7 @@ def run():
     adb("shell", "wm", "density", "320")
     adb("shell", "wm", "size", "800x1600")
     adb("shell", "wm", "user-rotation", "lock", "0")
+    adb("shell", "settings", "put", "secure", "show_ime_with_hard_keyboard", "1")
     verify_legacy_upgrade()
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp)
@@ -75,9 +109,11 @@ def run():
         deck.state.return_value = {"notice": "", "windows": windows}
         deck.action_lock = threading.Lock()
         def rename(target, name, source, expected_server=None):
-            assert target == "$0:@1" and source is None
-            assert expected_server in (None, "42-100")
+            assert (target, source, expected_server) == ("$0:@1", None, "42-100")
+            if name == "Research" and windows[1]["name"] == "Second" and deck.rename_window.call_count == 1:
+                raise ValueError("Window temporarily unavailable. Try again.")
             windows[1]["name"] = name
+            return name
         deck.rename_window.side_effect = rename
         apps = [{"id": "com.brave.Browser", "name": "Brave Browser", "running": True}]
         deck.mac_target.side_effect = lambda path, listing: {"items": list(apps)}
@@ -122,10 +158,25 @@ def run():
                 verify_columns(1)
                 adb("shell", "wm", "size", "800x1600")
                 verify_columns(2)
+                windows[0]["claudeStatus"] = "busy"
+                windows[1]["claudeStatus"] = "waiting"
+                wait_for_text("First, work · window 0, Claude Working")
+                wait_for_text("Second, work · window 1, Claude Needs input")
+                screenshot("claude-window-status")
+                windows[0].pop("claudeStatus")
+                windows[1]["claudeStatus"] = "idle"
+                wait_for_text("Second, work · window 1, Claude Ready")
+                windows[1].pop("claudeStatus")
                 tap("Second, work · window 1", hold=True)
+                wait_for_text("Second", editable=True)
+                screenshot("rename-tmux-window")
                 save_text("Second", "Research")
+                wait_for_text("Window temporarily unavailable. Try again.")
+                wait_for_text("Research", editable=True)
+                tap_keyboard_done()
                 wait_for_text("Research, work · window 1")
-                deck.rename_window.assert_called_once_with("$0:@1", "Research", None)
+                assert deck.rename_window.call_count == 2
+                deck.rename_window.assert_called_with("$0:@1", "Research", None, "42-100")
                 deck.action.assert_not_called()
 
                 tap("Add a button")
@@ -158,9 +209,18 @@ def run():
                 save_text("Research", "Analysis")
                 wait_for_text("Analysis, tmux window")
                 deck.rename_window.assert_called_with("$0:@1", "Analysis", None, "42-100")
+                windows[1]["claudeStatus"] = "waiting"
+                wait_for_text("Analysis, tmux window, Claude Needs input")
+                windows[1].pop("claudeStatus")
                 tap("Work", hold=True)
                 tap("Rename page")
-                save_text("Work", "Studio")
+                wait_for_text("Work", editable=True)
+                adb("shell", "input", "keyevent", "KEYCODE_DEL")
+                tap("Save")
+                wait_for_text("Enter a value to save.")
+                adb("shell", "input", "text", "Studio")
+                wait_for_text("Studio", editable=True)
+                adb("shell", "input", "keyevent", "KEYCODE_ENTER")
                 wait_for_text("Studio")
                 tap("Studio", hold=True)
                 tap("Show live tmux windows")

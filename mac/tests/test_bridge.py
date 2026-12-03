@@ -57,8 +57,8 @@ class BridgeTest(unittest.TestCase):
         route = "/window/$1:@2/rename"
         data = json.dumps({"name": "資料 · bunny 🐇"}).encode()
         headers = {"Content-Type": "application/json"}
-        with patch.object(self.server.deck, "rename_window") as rename:
-            self.assertEqual(self.send("POST", route, body=data, headers=headers)[0], 200)
+        with patch.object(self.server.deck, "rename_window", return_value="資料 · bunny 🐇") as rename:
+            self.assertEqual(self.send("POST", route, body=data, headers=headers), (200, {"name": "資料 · bunny 🐇"}))
             rename.assert_called_once_with("$1:@2", "資料 · bunny 🐇", None)
             self.assertEqual(self.send("POST", "/tmux/41-100/$1:@2/rename", body=data, headers=headers)[0], 200)
             rename.assert_called_with("$1:@2", "資料 · bunny 🐇", None, "41-100")
@@ -86,10 +86,14 @@ class BridgeTest(unittest.TestCase):
         deck = self.server.deck
         deck.tabs = {"chosen": {"tty": "/dev/test", "client": "42/7"}}
         run.return_value = ("client\t/dev/test\t$1:@1\t42/7\n"
-                            "window\t$1:@1\ts1\t0\tOne\tshell\t41-100\n"
-                            "window\t$2:@2\ts2\t0\tTwo\tshell\t41-100")
-        windows = deck.state("chosen")["windows"]
+                            "window\t$1:@1\ts1\t0\tOne\tshell\t41-100\t%1=/dev/tty1 %2=/dev/tty2\n"
+                            "window\t$2:@2\ts2\t0\tTwo\tshell\t41-100\t%3=/dev/tty3")
+        with patch.object(deck.claude, "snapshot", return_value={("41-100", "%1"): "busy",
+                                                                 ("41-100", "%2"): "waiting"}) as snapshot:
+            windows = deck.state("chosen")["windows"]
         self.assertEqual([(w["name"], w["active"]) for w in windows], [("One", True)])
+        self.assertEqual(windows[0]["claudeStatus"], "waiting")
+        snapshot.assert_called_once_with({"/dev/tty1": ("41-100", "%1"), "/dev/tty2": ("41-100", "%2")})
 
     @patch.object(bridge, "run")
     def test_pinned_tmux_window_rejects_recycled_ids_after_restart(self, run):

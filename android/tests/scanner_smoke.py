@@ -23,7 +23,7 @@ def wait_for_text(label, scroll=False, editable=False):
         for node in tree.iter("node"):
             if editable:
                 if (node.get("class") == "android.widget.EditText" and node.get("focused") == "true"
-                        and node.get("text", "") == label):
+                        and (not label or node.get("text", "") == label)):
                     return node
             elif label.casefold() in (node.get("text", "").casefold(), node.get("content-desc", "").casefold()):
                 return node
