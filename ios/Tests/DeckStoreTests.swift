@@ -3,6 +3,25 @@ import XCTest
 
 final class DeckStoreTests: XCTestCase {
     @MainActor
+    func testFirstHopDraftAndLegacyEmptyDeck() throws {
+        let suite = "bunny-hop-onboarding-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let fresh = DeckStore(defaults: defaults)
+        XCTAssertEqual(fresh.layout.firstHop, FirstHop())
+        fresh.editFirstHop { $0.paused = true; $0.pageName = "Studio"; $0.appID = "org.example.Notes" }
+        let resumed = DeckStore(defaults: defaults)
+        XCTAssertEqual(resumed.layout.firstHop, fresh.layout.firstHop)
+        resumed.resumeFirstHop()
+        XCTAssertEqual(resumed.layout.firstHop?.paused, false)
+        XCTAssertTrue(resumed.layout.pages.isEmpty)
+        resumed.addPage("My own layout", live: false)
+        XCTAssertNil(DeckStore(defaults: defaults).layout.firstHop)
+        defaults.set(Data(#"{"pages":[]}"#.utf8), forKey: "dev.bunnyhop.deck.v1")
+        XCTAssertNil(DeckStore(defaults: defaults).layout.firstHop)
+    }
+
+    @MainActor
     func testIndependentPagesAndPinSourcesSurviveRelaunch() throws {
         let suite = "bunny-hop-tests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from contextlib import contextmanager
 from urllib.parse import urlencode
 from uuid import UUID
 
@@ -18,6 +19,7 @@ WORK = ("11111111-1111-4111-8111-111111111111", "741-900/$0", "$0:@1", "Work")
 PERSONAL = ("22222222-2222-4222-8222-222222222222", "741-900/$1", "$1:@2", "Personal")
 TARGET = "/tmux/741-900/" + PERSONAL[2]
 COMPLETE = "Fixture hop then dictate complete."
+FIRST_APP = "/apps/org.example.Notes"
 
 
 class FixtureDeck:
@@ -26,6 +28,12 @@ class FixtureDeck:
         self.action_lock = threading.Lock()
         self.actions = []
         self.selections = set()
+        self.app_taps = 0
+
+    def mac_target(self, path, listing=False):
+        assert path == "/apps" and listing
+        return {"items": [{"id": "org.example.Notes", "name": "Notes", "running": True},
+                          {"id": "org.example.Closed", "name": "Closed app", "running": False}]}
 
     def discover_tabs(self):
         return {"tabs": [
@@ -52,6 +60,12 @@ class FixtureDeck:
 
     def action(self, path, source, session):
         with self.lock:
+            if path == FIRST_APP:
+                assert (source, session) == (None, None)
+                self.app_taps += 1
+                if self.app_taps == 1:
+                    raise ValueError("Open Notes on your Mac and try again.")
+                return
             self.actions.append((path, source, session))
             if self.actions != [(TARGET, *PERSONAL[:2]), ("/mic", None, None)][:len(self.actions)]:
                 raise ValueError("Unexpected action order or source headers in the simulator fixture.")
@@ -60,13 +74,13 @@ class FixtureDeck:
 class LocalHandler(companion.LANHandler):
     """Keep the live protocol and restrict the fixture to synthetic, non-operating-system actions."""
     def do_GET(self):
-        if self.path not in {"/state", "/tabs"}:
+        if self.path not in {"/state", "/tabs", "/apps"}:
             self.close_connection = True
             return self.reply(404, {"error": "Unsupported fixture route."})
         return super().do_GET()
 
     def do_POST(self):
-        if self.path not in {"/pair", TARGET, "/mic"}:
+        if self.path not in {"/pair", TARGET, "/mic", FIRST_APP}:
             self.close_connection = True
             return self.reply(404, {"error": "Unsupported fixture route."})
         if self.path == "/pair":
@@ -87,6 +101,24 @@ class LocalServer(companion.LANServer):
         return address[0] == self.server_address[0]
 
 
+@contextmanager
+def temporary_companion(address):
+    with tempfile.TemporaryDirectory(prefix="bunny-hop-iphone-") as directory:
+        root = Path(directory)
+        ctx, fingerprint = companion.identity(root)
+        devices = companion.Devices(root / "phones.json")
+        with LocalServer((address, 0), ctx, devices, FixtureDeck()) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                link = "bunnyhop://pair?" + urlencode({"host": address, "port": server.server_port,
+                                                       "fp": fingerprint, "invite": devices.issue()})
+                yield server, link
+            finally:
+                server.shutdown()
+                worker.join()
+
+
 def run(device, derived, skip_build):
     args = ["xcodebuild", "-project", str(ROOT / "ios/BunnyHop.xcodeproj"), "-scheme", "BunnyHop",
             "-destination", f"platform=iOS Simulator,id={device}", "-derivedDataPath", str(derived),
@@ -98,28 +130,21 @@ def run(device, derived, skip_build):
     if not addresses:
         raise RuntimeError("The simulator fixture needs one active local Ethernet or Wi-Fi IPv4 address.")
     address = min(addresses, key=lambda ip: (addresses[ip] != "en0", addresses[ip], ip))
-    with tempfile.TemporaryDirectory(prefix="bunny-hop-iphone-") as directory:
-        root = Path(directory)
-        ctx, fingerprint = companion.identity(root)
-        devices, deck = companion.Devices(root / "phones.json"), FixtureDeck()
-        with LocalServer((address, 0), ctx, devices, deck) as server:
-            worker = threading.Thread(target=server.serve_forever, daemon=True)
-            worker.start()
-            try:
-                invite = "bunnyhop://pair?" + urlencode({"host": address, "port": server.server_port,
-                                                        "fp": fingerprint, "invite": devices.issue()})
-                env = dict(os.environ, TEST_RUNNER_BUNNYHOP_FIXTURE_INVITE=invite)
-                subprocess.run(args + ["test-without-building"], env=env, check=True)
-            finally:
-                server.shutdown()
-                worker.join()
-            if server.pair_attempts != [True, True] or not devices.phone:
-                raise RuntimeError("Expected one successful iPhone pairing and one expired-invite rejection after checking the wrong certificate.")
-            if deck.actions != [(TARGET, *PERSONAL[:2]), ("/mic", None, None)]:
-                raise RuntimeError("The simulator did not send the expected authenticated hop and microphone commands.")
-            if not {WORK[:2], PERSONAL[:2]} <= deck.selections:
-                raise RuntimeError("The simulator did not verify both page and pin session headers.")
-    print("Verified pinned TLS, iPhone pairing, simulator Keychain restore, independent sessions, and ordered hop/dictate.")
+    with temporary_companion(address) as (server, link):
+        env = dict(os.environ, TEST_RUNNER_BUNNYHOP_FIXTURE_INVITE=link)
+        subprocess.run(args + ["test-without-building", "-only-testing:BunnyHopTests"], env=env, check=True)
+        if server.pair_attempts != [True, True] or not server.devices.phone:
+            raise RuntimeError("Expected one pairing and one expired-invite rejection after checking the wrong certificate.")
+        if server.deck.actions != [(TARGET, *PERSONAL[:2]), ("/mic", None, None)]:
+            raise RuntimeError("The simulator did not send the expected authenticated hop and microphone commands.")
+        if not {WORK[:2], PERSONAL[:2]} <= server.deck.selections:
+            raise RuntimeError("The simulator did not verify both page and pin session headers.")
+    with temporary_companion(address) as (server, link):
+        env = dict(os.environ, TEST_RUNNER_BUNNYHOP_UI_INVITE=link)
+        subprocess.run(args + ["test-without-building", "-only-testing:BunnyHopUITests"], env=env, check=True)
+        if server.pair_attempts != [True] or server.deck.app_taps != 2 or server.deck.actions:
+            raise RuntimeError("Expected one UI pairing, one rejected first hop, and one successful retry.")
+    print("Verified first-hop onboarding, pinned TLS, Keychain restore, independent sessions, and ordered hop/dictate.")
 
 
 if __name__ == "__main__":

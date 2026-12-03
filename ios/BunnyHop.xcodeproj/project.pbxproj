@@ -10,6 +10,7 @@
 		1D8A14E5AF603567A49F3478 /* MacDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68396974297A8D0C4651C052 /* MacDiscovery.swift */; };
 		2117D93A320833128A17E1EE /* DeckPickers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1EA7DED5DF121066DA8CFD /* DeckPickers.swift */; };
 		278D3EFC56927070BE967087 /* PairingInvite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50D711985FA7956287946FE1 /* PairingInvite.swift */; };
+		3FBD2639A7EA4271D2DBA477 /* FirstHopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8F65769D625AA3E5F8CC14 /* FirstHopView.swift */; };
 		42165BB863F1C7E9A757CEC7 /* DeckModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DFF179AFE20C5A8265F0830 /* DeckModels.swift */; };
 		4D3A96DFDA1A2E5ACEA4A228 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BD2703EE9CAB7316E6194EE7 /* Assets.xcassets */; };
 		4EE9F076DA826D91B16BD2C7 /* Editors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74773B1AFE03C3DFEAA56E3C /* Editors.swift */; };
@@ -49,6 +50,7 @@
 		50D711985FA7956287946FE1 /* PairingInvite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingInvite.swift; sourceTree = "<group>"; };
 		5365044415C2C0C7EBE7F570 /* PinnedTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedTransport.swift; sourceTree = "<group>"; };
 		68396974297A8D0C4651C052 /* MacDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDiscovery.swift; sourceTree = "<group>"; };
+		6A8F65769D625AA3E5F8CC14 /* FirstHopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstHopView.swift; sourceTree = "<group>"; };
 		72A18B004F239FBB49163812 /* DeckStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckStoreTests.swift; sourceTree = "<group>"; };
 		74773B1AFE03C3DFEAA56E3C /* Editors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Editors.swift; sourceTree = "<group>"; };
 		7A1EA7DED5DF121066DA8CFD /* DeckPickers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckPickers.swift; sourceTree = "<group>"; };
@@ -87,6 +89,7 @@
 				43FDB2BC135410399C99AF4D /* DeckStore.swift */,
 				B4518F26958F8E6CED6E76D6 /* DeckView.swift */,
 				74773B1AFE03C3DFEAA56E3C /* Editors.swift */,
+				6A8F65769D625AA3E5F8CC14 /* FirstHopView.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -266,6 +269,7 @@
 				A64B910BCC7C977E471E7586 /* DeckStore.swift in Sources */,
 				707DA0B14D0713E3B9E23E28 /* DeckView.swift in Sources */,
 				4EE9F076DA826D91B16BD2C7 /* Editors.swift in Sources */,
+				3FBD2639A7EA4271D2DBA477 /* FirstHopView.swift in Sources */,
 				CE45EF0B4E414B830C0E95ED /* MacConnection.swift in Sources */,
 				1D8A14E5AF603567A49F3478 /* MacDiscovery.swift in Sources */,
 				76ACA90D8766ED3DB2828323 /* PairQRScanner.swift in Sources */,
@@ -329,13 +333,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.0.2;
+				MARKETING_VERSION = 0.0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.bunnyhop.ios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;
@@ -364,13 +368,13 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				INFOPLIST_FILE = Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
 					"@executable_path/Frameworks",
 				);
-				MARKETING_VERSION = 0.0.2;
+				MARKETING_VERSION = 0.0.3;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.bunnyhop.ios;
 				SDKROOT = iphoneos;
 				TARGETED_DEVICE_FAMILY = 1;

@@ -15,6 +15,19 @@ fun pin(label: String, kind: String, route: String, tmuxSource: String = "") = J
 class DeckPages(private val prefs: SharedPreferences) {
     private fun savedList(key: String) = JSONArray(prefs.getString(key, "[]"))
     private val pages: JSONArray
+    // Older installs already have a saved layout, including an intentionally empty one.
+    var firstHopPaused: Boolean? = when {
+        prefs.contains("firstHopPaused") -> prefs.getBoolean("firstHopPaused", false)
+        listOf("layoutVersion", "deckPages", "tmuxPins", "pins", "pairedMac").any(prefs::contains) -> null
+        else -> false
+    }
+        private set
+    var firstPageName: String
+        get() = prefs.getString("firstPageName", "My Mac") ?: "My Mac"
+        set(value) { prefs.edit().putString("firstPageName", value).apply() }
+    var firstAppID: String?
+        get() = prefs.getString("firstAppID", null)
+        set(value) { prefs.edit().putString("firstAppID", value).apply() }
 
     init {
         val version = prefs.getInt("layoutVersion", 0)
@@ -70,12 +83,42 @@ class DeckPages(private val prefs: SharedPreferences) {
         save()
     }
     fun add(name: String, live: Boolean, source: TmuxSource = TmuxSource()) {
+        if (count == 0) firstHopPaused = null
         pages.put(page(name, live).apply { writeSource(source) })
         save()
     }
+    val firstHopPage: Int get() = if (firstHopPaused == null) -1 else
+        (0 until count).firstOrNull { i -> pins(i).objects().any { it.optBoolean("firstHop") } } ?: -1
+
+    fun pauseFirstHop(paused: Boolean) {
+        if (firstHopPaused == null) return
+        firstHopPaused = paused
+        prefs.edit().putBoolean("firstHopPaused", paused).apply()
+    }
+    fun createFirstButton(name: String, app: OpenMacApp): Boolean {
+        if (count != 0 || firstHopPaused != false || name.isBlank()) return false
+        val button = pin(app.name, "Mac app", "/apps/" + app.id).put("firstHop", true)
+        pages.put(page(name.trim(), false, JSONArray().put(button)))
+        save()
+        return true
+    }
+    fun finishFirstHop(entry: JSONObject): Boolean {
+        val index = firstHopPage
+        if (index < 0 || pins(index).objects().none { it === entry && it.optBoolean("firstHop") }) return false
+        entry.remove("firstHop"); firstHopPaused = null; save()
+        return true
+    }
     fun setLive(index: Int, live: Boolean) { pages.getJSONObject(index).put("liveTmux", live); save() }
     fun rename(index: Int, name: String) { pages.getJSONObject(index).put("title", name); save() }
-    fun delete(index: Int) { require(index in 0 until count); pages.remove(index); save() }
+    fun delete(index: Int) {
+        require(index in 0 until count)
+        if (index == firstHopPage) firstHopPaused = null
+        pages.remove(index); save()
+    }
+    fun removePin(page: Int, index: Int) {
+        if (pins(page).getJSONObject(index).optBoolean("firstHop")) firstHopPaused = null
+        pins(page).remove(index); save()
+    }
     fun addPin(page: Int, entry: JSONObject) {
         if (pins(page).objects().none { it.string("route") == entry.string("route") }) {
             pins(page).put(entry); save()
@@ -93,7 +136,11 @@ class DeckPages(private val prefs: SharedPreferences) {
         return changed
     }
     fun save() {
-        prefs.edit().putInt("layoutVersion", 3).putString("deckPages", pages.toString())
-            .remove("pins").remove("tmuxPins").remove("tmuxSource").apply()
+        val edit = prefs.edit().putInt("layoutVersion", 3).putString("deckPages", pages.toString())
+            .remove("pins").remove("tmuxPins").remove("tmuxSource")
+        val paused = firstHopPaused
+        if (paused == null) edit.remove("firstHopPaused").remove("firstPageName").remove("firstAppID")
+        else edit.putBoolean("firstHopPaused", paused)
+        edit.apply()
     }
 }

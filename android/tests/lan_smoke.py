@@ -206,7 +206,8 @@ def run():
             row["name"] = name
             return name
         deck.rename_window.side_effect = rename
-        apps = [{"id": "com.brave.Browser", "name": "Brave Browser", "running": True}]
+        brave = {"id": "com.brave.Browser", "name": "Brave Browser", "running": True}
+        apps = [dict(brave, running=False)]
         deck.mac_target.side_effect = lambda path, listing: {"items": list(apps)}
         deck.mac_apps.call.return_value = {"png": ""}
         with EmulatorLANServer(("127.0.0.1", 0), context, devices, deck) as server:
@@ -216,6 +217,17 @@ def run():
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             try:
+                def relaunch():
+                    adb("shell", "am", "force-stop", "dev.bunnyhop")
+                    adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
+
+                relaunch()
+                wait_for_text("Pair your Mac")
+                screenshot("first-hop-pair")
+                tap("Set up later")
+                relaunch()
+                tap("Continue setup")
+                wait_for_text("Scan Mac QR code")
                 invite = devices.issue()
                 wrong_pin = ("1" if fingerprint[0] == "0" else "0") + fingerprint[1:]
                 present_invite(port, wrong_pin, invite)
@@ -226,6 +238,45 @@ def run():
                 present_invite(port, fingerprint, invite)
                 wait_for_text("Connected to Mac")
                 assert len(devices.hashes) == 1
+                wait_for_text("Open an app on your Mac, then refresh.")
+                assert wait_for_text("Create page and button").get("enabled") == "false"
+                apps[:] = [brave]
+                tap("Refresh open apps")
+                tap("Brave Browser")
+                tap("My Mac")
+                adb("shell", "input", "keycombination", "KEYCODE_CTRL_LEFT", "KEYCODE_A")
+                adb("shell", "input", "text", "Launch")
+                wait_for_text("Launch", editable=True)
+                adb("shell", "input", "keyevent", "KEYCODE_BACK")
+                tap("Set up later", scroll=True)
+                relaunch()
+                tap("Continue setup")
+                assert wait_for_text("Brave Browser").get("selected") == "true"
+                wait_for_text("Launch")
+                screenshot("first-hop-button")
+                tap("Create page and button", scroll=True)
+                wait_for_text("Try your first hop")
+                relaunch()
+                wait_for_text("Connected to Mac")
+                wait_for_text("Try your first hop")
+                assert wait_for_text("Launch").get("selected") == "true"
+                screenshot("first-hop-try")
+                deck.action.side_effect = ValueError("Open Brave Browser and try again.")
+                tap("Brave Browser, Mac app")
+                wait_for_text("Open Brave Browser and try again.")
+                wait_for_text("Try your first hop")
+                deck.action.side_effect = None
+                tap("Brave Browser, Mac app")
+                wait_for_text("First hop complete. Use + to add another button.")
+                assert deck.action.call_count == 2
+                deck.action.assert_called_with("/apps/com.brave.Browser", None, None)
+                deck.action.reset_mock()
+                relaunch()
+                wait_for_text("Brave Browser, Mac app")
+                assert all(n.get("text") != "Try your first hop" for n in current_tree().iter("node"))
+                tap("Launch", hold=True)
+                tap("Delete page")
+                tap("Delete")
                 assert server.reused_state_socket.wait(12), "Authenticated polls opened separate TLS connections"
                 version, cipher = server.negotiated
                 assert version == "TLSv1.3", version

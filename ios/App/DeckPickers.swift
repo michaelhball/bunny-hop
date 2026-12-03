@@ -1,9 +1,18 @@
 import SwiftUI
 
 // Keep path components from the Mac inside their original route segment.
-private func safeID(_ id: String) -> Bool {
+func safeID(_ id: String) -> Bool {
     !id.isEmpty && id != "." && id != ".." && id.utf8.count <= 255 &&
         id.utf8.allSatisfy { (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || [45,46,95].contains($0) }
+}
+
+extension DeckStore {
+    func openApps() async throws -> [MacEntry] {
+        var seen = Set<String>()
+        return try await entries("/apps")
+            .filter { $0.running != false && safeID($0.id) && !$0.name.isEmpty && seen.insert($0.id).inserted }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
 }
 
 private struct RemoteList<Row: Identifiable, Content: View, Extra: View>: View {
@@ -122,8 +131,7 @@ private struct MacAppsPicker: View {
     let edit: (DraftPin) -> Void
     var body: some View {
         RemoteList(title: "Open Mac apps", empty: "No open Mac apps were found.", load: {
-            try await store.entries("/apps").filter { $0.running != false && safeID($0.id) }
-                .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            try await store.openApps()
         }, item: { app in
             NavigationLink { MacAppTargets(store: store, app: app, add: add, edit: edit) } label: {
                 HStack { MacAppIcon(store: store, app: app.id); Text(app.name) }

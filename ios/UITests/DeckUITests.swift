@@ -1,10 +1,15 @@
 import XCTest
 
 final class DeckUITests: XCTestCase {
-    func testCreateLivePageRelaunchAndEditFromPage() throws {
+    func testFirstHopThenCreateLivePageRelaunchAndEditFromPage() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
+        if let invite = ProcessInfo.processInfo.environment["BUNNYHOP_UI_INVITE"] {
+            try exerciseFirstHop(app, invite: invite)
+        } else if app.buttons["Set up later"].exists {
+            app.buttons["Set up later"].tap()
+        }
         let suffix = String(UUID().uuidString.prefix(5))
         let initial = "Live " + suffix
 
@@ -37,5 +42,56 @@ final class DeckUITests: XCTestCase {
         app.buttons["Delete page"].tap()
         app.alerts.buttons["Delete"].tap()
         XCTAssertFalse(saved.exists)
+    }
+
+    private func exerciseFirstHop(_ app: XCUIApplication, invite: String) throws {
+        XCTAssertTrue(app.staticTexts["Pair your Mac"].waitForExistence(timeout: 8))
+        capture(app, "Pair your Mac")
+        app.buttons["Set up later"].tap()
+        app.terminate(); app.launch()
+        app.buttons["Continue setup"].tap()
+        app.buttons["Paste pairing link"].tap()
+        let link = app.secureTextFields["Paste pairing link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 5))
+        link.tap(); link.typeText(invite + "\n")
+        app.buttons["Pair with this Mac"].tap()
+
+        let choose = app.buttons["Notes"], create = app.buttons["Create page and button"]
+        XCTAssertTrue(choose.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["Closed app"].exists)
+        XCTAssertFalse(create.isEnabled)
+        choose.tap()
+        let name = app.textFields["Page name"]
+        name.tap(); name.typeText(" deck\n")
+        let pageName = try XCTUnwrap(name.value as? String)
+        XCTAssertNotEqual(pageName, "My Mac")
+        capture(app, "Make your first button")
+        create.tap()
+        XCTAssertTrue(app.staticTexts["Try your first hop"].waitForExistence(timeout: 5))
+        app.terminate(); app.launch()
+        XCTAssertTrue(app.buttons[pageName].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Try your first hop"].exists)
+        let online = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: app.buttons["dictate"])
+        XCTAssertEqual(XCTWaiter.wait(for: [online], timeout: 15), .completed)
+        capture(app, "Try your first hop")
+        let pin = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pin-'")).firstMatch
+        pin.tap()
+        XCTAssertTrue(app.staticTexts["Open Notes on your Mac and try again."].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["Try your first hop"].exists)
+        pin.tap()
+        XCTAssertTrue(app.staticTexts["First hop complete. Use + to add another button."].waitForExistence(timeout: 10))
+        app.terminate(); app.launch()
+        XCTAssertTrue(pin.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.staticTexts["Try your first hop"].exists)
+        XCTAssertFalse(app.buttons["Continue setup"].exists)
+        app.buttons["setup"].tap()
+        app.buttons["Disconnect"].tap()
+        app.alerts.buttons["Disconnect"].tap()
+        app.buttons["Done"].tap()
+    }
+
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        let image = XCTAttachment(screenshot: app.screenshot())
+        image.name = name; image.lifetime = .keepAlways; add(image)
     }
 }

@@ -25,17 +25,23 @@ final class DeckStore: ObservableObject {
     private var commandEpoch = 0
     private var changingAddress = false
     private var pairing = false
+    private var firstHopSending = false
     private let icons = NSCache<NSString, UIImage>()
     private var iconLoads: [String: Task<UIImage?, Never>] = [:]
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        var saved = defaults.data(forKey: layoutKey).flatMap { try? JSONDecoder().decode(DeckLayout.self, from: $0) } ?? DeckLayout()
+        let data = defaults.data(forKey: layoutKey)
+        var saved = data.flatMap { try? JSONDecoder().decode(DeckLayout.self, from: $0) } ?? DeckLayout()
         if !saved.pages.contains(where: { $0.id == saved.selected }) { saved.selected = saved.pages.first?.id }
         layout = saved
         do {
             mac = try MacConnection.saved()
             host = mac?.host
+            if data == nil {
+                if mac == nil { layout.firstHop = FirstHop() }
+                persist()
+            }
         } catch { connectionNotice = error.localizedDescription }
         icons.countLimit = 64
     }
@@ -51,8 +57,30 @@ final class DeckStore: ObservableObject {
         layout.selected = id; persist(); changedPage()
     }
     func addPage(_ name: String, live: Bool) {
+        if layout.pages.isEmpty { layout.firstHop = nil }
         let page = DeckPage(name: name, live: live)
         layout.pages.append(page); layout.selected = page.id; persist(); changedPage()
+    }
+    func editFirstHop(_ edit: (inout FirstHop) -> Void) {
+        guard var guide = layout.firstHop else { return }
+        edit(&guide)
+        guard guide != layout.firstHop else { return }
+        layout.firstHop = guide; persist()
+    }
+    func resumeFirstHop() {
+        editFirstHop { $0.paused = false }
+        if let id = layout.firstHop?.pinID,
+           let owner = layout.pages.first(where: { $0.pins.contains { $0.id == id } }) { select(owner.id) }
+    }
+    func createFirstButton(_ app: MacEntry) {
+        guard let guide = layout.firstHop, !guide.paused, layout.pages.isEmpty, connected,
+              guide.appID == app.id, app.running != false, safeID(app.id) else { return }
+        let name = guide.pageName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        let pin = DeckPin(name: app.name, kind: "Mac app", route: "/apps/" + app.id)
+        let page = DeckPage(name: name, live: false, pins: [pin])
+        layout.pages.append(page); layout.selected = page.id; layout.firstHop?.pinID = pin.id
+        persist(); changedPage()
     }
     private func changePage(_ id: UUID, _ edit: (inout DeckPage) -> Void) {
         guard let i = layout.pages.firstIndex(where: { $0.id == id }) else { return }
@@ -69,6 +97,7 @@ final class DeckStore: ObservableObject {
     }
     func deletePage(_ id: UUID) {
         guard let i = layout.pages.firstIndex(where: { $0.id == id }) else { return }
+        if layout.pages[i].pins.contains(where: { $0.id == layout.firstHop?.pinID }) { layout.firstHop = nil }
         layout.pages.remove(at: i)
         if layout.selected == id {
             layout.selected = layout.pages.isEmpty ? nil : layout.pages[min(i, layout.pages.count - 1)].id
@@ -85,7 +114,10 @@ final class DeckStore: ObservableObject {
             value.pins[index].name = name
         }
     }
-    func removePin(_ pin: UUID, from page: UUID) { changePage(page) { $0.pins.removeAll { $0.id == pin } } }
+    func removePin(_ pin: UUID, from page: UUID) {
+        if layout.firstHop?.pinID == pin { layout.firstHop = nil }
+        changePage(page) { $0.pins.removeAll { $0.id == pin } }
+    }
     private func changedPage() {
         snapshot = DeckSnapshot(); actionNotice = ""; restartPoll()
     }
@@ -239,13 +271,26 @@ final class DeckStore: ObservableObject {
     func loadWindows(_ source: TmuxSource) async throws -> DeckSnapshot {
         try decodePayload(DeckSnapshot.self, await request("/state", source: source))
     }
-    func tap(_ route: String, source: TmuxSource? = nil) {
+    func tap(_ route: String, source: TmuxSource? = nil, pinID: UUID? = nil) {
         // Enqueue synchronously on tap so an immediate Dictate follows the window hop.
         guard active, connected else { actionNotice = "Reconnect to your Mac and try again."; return }
         let epoch = commandEpoch
+        let guided = pinID != nil && pinID == layout.firstHop?.pinID
+        if guided {
+            guard !firstHopSending else { return }
+            firstHopSending = true
+        }
         enqueue(route, source: source, name: nil) { [weak self] result in
-            guard self?.commandEpoch == epoch else { return }
-            if case .failure(let failure) = result { self?.actionNotice = failure.localizedDescription }
+            guard let self else { return }
+            if guided { self.firstHopSending = false }
+            guard self.commandEpoch == epoch else { return }
+            switch result {
+            case .failure(let failure): self.actionNotice = failure.localizedDescription
+            case .success where guided && self.layout.firstHop?.pinID == pinID:
+                self.layout.firstHop = nil; self.persist()
+                self.actionNotice = "First hop complete. Use + to add another button."
+            case .success: break
+            }
         }
     }
     func renameWindow(_ route: String, to name: String, source: TmuxSource) async throws {

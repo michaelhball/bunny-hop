@@ -43,6 +43,15 @@ struct DeckPage: Codable, Identifiable, Equatable {
 struct DeckLayout: Codable, Equatable {
     var pages: [DeckPage] = []
     var selected: UUID?
+    // Absent on existing decks and after the first successful hop.
+    var firstHop: FirstHop?
+}
+
+struct FirstHop: Codable, Equatable {
+    var paused = false
+    var pageName = "My Mac"
+    var appID: String?
+    var pinID: UUID?
 }
 
 struct LiveWindow: Decodable, Equatable, Identifiable {

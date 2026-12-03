@@ -29,6 +29,8 @@ def wait_for_text(label, scroll=False, editable=False):
                 return node
         if scroll:
             listing = tree.find(".//node[@class='android.widget.ListView'][@scrollable='true']")
+            if listing is None:
+                listing = tree.find(".//node[@class='android.widget.ScrollView'][@scrollable='true']")
             if listing is not None:
                 left, top, right, bottom = map(int, re.findall(r"\d+", listing.get("bounds")))
                 x = str((left + right) // 2)
@@ -76,15 +78,14 @@ if __name__ == "__main__":
         adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
         for orientation in ("0", "1"):
             adb("shell", "wm", "user-rotation", "lock", orientation)
-            expect_rotation("Pair Mac", orientation)
-            tap("Pair Mac")
-            tap("Scan Mac QR code")
+            expect_rotation("Pair your Mac", orientation)
+            tap("Scan Mac QR code", scroll=True)
             expect_rotation(prompt, orientation)
             if orientation == "1":
                 adb("shell", "wm", "user-rotation", "lock", "0")
                 expect_rotation(prompt, "0")
             adb("shell", "input", "keyevent", "KEYCODE_BACK")
-            wait_for_text("Pair Mac")
+            wait_for_text("Scan Mac QR code", scroll=True)
         print("Scanner matched the deck in portrait and landscape, rotated live, and returned to the deck.")
     finally:
         adb("shell", "wm", "user-rotation", *rotation)

@@ -9,7 +9,7 @@ enum HopColor {
 }
 
 private enum SheetContent {
-    case setup(String?), newPage, add(UUID), source(UUID), pageName(DeckPage), pinName(UUID, DeckPin)
+    case setup(String?, paste: Bool = false), scanner, newPage, add(UUID), source(UUID), pageName(DeckPage), pinName(UUID, DeckPin)
     case windowName(String, String, TmuxSource, Int)
 }
 private struct DeckSheet: Identifiable { let id = UUID(); let content: SheetContent }
@@ -19,18 +19,33 @@ struct DeckView: View {
     @ObservedObject var store: DeckStore
     @State private var sheet: DeckSheet?
     @State private var deletion: Deletion?
+    @State private var scannedLink: String?
     @Environment(\.dynamicTypeSize) private var typeSize
     private func show(_ content: SheetContent) { sheet = DeckSheet(content: content) }
     private var connectionLabel: String { store.connected ? "Connected to Mac" : store.paired ? "Mac disconnected" : "Mac unpaired" }
+    private var intro: Bool {
+        store.layout.firstHop?.paused == false && (!store.paired || store.layout.pages.isEmpty)
+    }
+    private static let appIcon: UIImage? = {
+        let icons = Bundle.main.object(forInfoDictionaryKey: "CFBundleIcons") as? [String: Any]
+        let primary = icons?["CFBundlePrimaryIcon"] as? [String: Any]
+        return (primary?["CFBundleIconFiles"] as? [String])?.last.flatMap { UIImage(named: $0) }
+    }()
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 9) {
+                if intro, let image = Self.appIcon {
+                    Image(uiImage: image).resizable().frame(width: 34, height: 34)
+                        .clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)
+                }
                 Text("bunny hop").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.65)
                 Circle().fill(store.connected ? HopColor.green : HopColor.muted)
                     .frame(width: 10, height: 10).accessibilityLabel(connectionLabel)
                 Spacer()
-                Button(store.paired ? "Setup" : "Pair Mac") { show(.setup(nil)) }
-                    .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("setup")
+                if !intro {
+                    Button(store.paired ? "Setup" : "Pair Mac") { show(.setup(nil)) }
+                        .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("setup")
+                }
             }
             if !store.connectionNotice.isEmpty || !store.actionNotice.isEmpty {
                 HStack {
@@ -43,31 +58,42 @@ struct DeckView: View {
                     }
                 }
             }
-            pageBar
-            if store.layout.pages.isEmpty {
-                Spacer()
+            if intro {
+                FirstHopIntro(store: store, scan: { show(.scanner) }, paste: { show(.setup(nil, paste: true)) })
             } else {
-                TabView(selection: Binding(get: { store.layout.selected }, set: { store.select($0) })) {
-                    ForEach(store.layout.pages) { page in pageBody(page).tag(Optional(page.id)) }
-                }
-                .tabViewStyle(.page(indexDisplayMode: .never))
+                deck
             }
-            Button { store.tap("/mic") } label: {
-                Label("Dictate", systemImage: "mic.fill").font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 55)
-                    .foregroundColor(HopColor.paper).background(HopColor.pink, in: RoundedRectangle(cornerRadius: 13))
-            }
-            .buttonStyle(.plain).disabled(!store.connected).opacity(store.connected ? 1 : 0.46)
-            .accessibilityHint("Toggle Superwhisper recording on your Mac").accessibilityIdentifier("dictate")
         }
         .padding(.horizontal, 16).padding(.vertical, 8)
         .background(HopColor.paper.ignoresSafeArea())
-        .sheet(item: $sheet) { item in sheetBody(item.content) }
+        .sheet(item: $sheet, onDismiss: {
+            if let link = scannedLink { scannedLink = nil; show(.setup(link)) }
+        }) { item in sheetBody(item.content) }
         .alert(item: $deletion) { value in
             Alert(title: Text(value.title), message: Text(value.message),
                   primaryButton: .destructive(Text("Delete"), action: value.remove), secondaryButton: .cancel())
         }
         .onOpenURL { url in if url.scheme?.lowercased() == "bunnyhop" { show(.setup(url.absoluteString)) } }
+    }
+    @ViewBuilder private var deck: some View {
+        if let guide = store.layout.firstHop, guide.paused || !(store.page?.pins.contains { $0.id == guide.pinID } ?? false) {
+            Button("Continue setup") { store.resumeFirstHop() }.buttonStyle(.bordered)
+        }
+        pageBar
+        if store.layout.pages.isEmpty { Spacer() }
+        else {
+            TabView(selection: Binding(get: { store.layout.selected }, set: { store.select($0) })) {
+                ForEach(store.layout.pages) { page in pageBody(page).tag(Optional(page.id)) }
+            }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+        }
+        Button { store.tap("/mic") } label: {
+            Label("Dictate", systemImage: "mic.fill").font(.headline)
+                .frame(maxWidth: .infinity, minHeight: 55)
+                .foregroundColor(HopColor.paper).background(HopColor.pink, in: RoundedRectangle(cornerRadius: 13))
+        }
+        .buttonStyle(.plain).disabled(!store.connected).opacity(store.connected ? 1 : 0.46)
+        .accessibilityHint("Toggle Superwhisper recording on your Mac").accessibilityIdentifier("dictate")
     }
     private var pageBar: some View {
         ScrollViewReader { reader in
@@ -106,10 +132,17 @@ struct DeckView: View {
         let windows = current && page.live ? store.snapshot.windows.filter { !pinned.contains($0.id) } : []
         let columns = Array(repeating: GridItem(.flexible(), spacing: 7), count: typeSize.isAccessibilitySize ? 1 : 2)
         return ScrollView {
+            if let guide = store.layout.firstHop, !guide.paused, page.pins.contains(where: { $0.id == guide.pinID }) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Try your first hop").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Tap your new button to bring the app forward on your Mac.").foregroundColor(HopColor.muted)
+                    Button("Set up later") { store.editFirstHop { $0.paused = true } }.frame(minHeight: 44)
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
             LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
                 ForEach(page.pins) { pin in
                     let active = current && page.live && store.snapshot.windows.contains { $0.id == pin.route && $0.active }
-                    Button { store.tap(pin.route, source: pin.isTmux ? (pin.source ?? page.source) : nil) } label: {
+                    Button { store.tap(pin.route, source: pin.isTmux ? (pin.source ?? page.source) : nil, pinID: pin.id) } label: {
                         HopTile(store: store, title: pin.name, subtitle: pin.isTmux ? pin.kind : nil,
                                 app: pin.appID, active: active, activity: store.activity(for: pin))
                     }
@@ -151,7 +184,9 @@ struct DeckView: View {
     }
     @ViewBuilder private func sheetBody(_ content: SheetContent) -> some View {
         switch content {
-        case .setup(let link): ConnectionSettings(store: store, initialLink: link)
+        case .setup(let link, let paste): ConnectionSettings(store: store, initialLink: link, focusLink: paste)
+        case .scanner:
+            PairQRScanner(onCode: { link in scannedLink = link; sheet = nil }, onCancel: { sheet = nil })
         case .newPage: NewPageView(store: store)
         case .add(let id): AddPinView(store: store, pageID: id)
         case .source(let id):

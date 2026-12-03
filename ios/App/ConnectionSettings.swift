@@ -3,6 +3,8 @@ import SwiftUI
 struct ConnectionSettings: View {
     @ObservedObject var store: DeckStore
     let initialLink: String?
+    var focusLink = false
+    @FocusState private var pasting: Bool
     @Environment(\.dismiss) private var dismiss
     @State private var scanner = false
     @State private var raw = ""
@@ -35,13 +37,14 @@ struct ConnectionSettings: View {
                     Section {
                         Button { scanner = true } label: { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
                         SecureField("Paste pairing link", text: $raw).textInputAutocapitalization(.never)
-                            .disableAutocorrection(true).onSubmit { preview(raw) }
+                            .disableAutocorrection(true).focused($pasting).onSubmit { preview(raw) }
                         if !raw.isEmpty { Button("Review pairing link") { preview(raw) } }
                     } header: { Text("Pair Mac") } footer: {
-                        Text("Open bunny hop in the Mac menu bar and choose Pair. Keep both devices on the same local network.")
+                        Text("Open bunny hop in the Mac menu bar and choose Pair phone… Keep both devices on the same local network.")
                     }
                     if let invite {
                         Section("Confirm Mac") {
+                            Text("Check that the code came from the bunny in your Mac’s menu bar.")
                             Text(invite.host)
                             Button(pairing ? "Pairing…" : "Pair with this Mac") { establish(invite) }.disabled(pairing)
                         }
@@ -71,11 +74,14 @@ struct ConnectionSettings: View {
                     catch { problem = error.localizedDescription }
                 }
             } message: { Text("Your pages stay on this iPhone. To pair again, disconnect in the Mac menu bar and show a new pairing code.") }
-            .onAppear { if let initialLink, invite == nil { showPair = true; preview(initialLink) } }
+            .onAppear {
+                if let initialLink, invite == nil { showPair = true; preview(initialLink) }
+                else if focusLink { pasting = true }
+            }
         }.navigationViewStyle(.stack).interactiveDismissDisabled(pairing)
     }
     private func preview(_ text: String) {
-        raw = ""; problem = ""; invite = nil
+        pasting = false; raw = ""; problem = ""; invite = nil
         do { invite = try PairingInvite.parse(text.trimmingCharacters(in: .whitespacesAndNewlines)) }
         catch { problem = error.localizedDescription }
     }
