@@ -84,10 +84,17 @@ class BridgeTest(unittest.TestCase):
         deck = self.server.deck
         deck.tabs = {"chosen": {"tty": "/dev/test", "client": "42/7"}}
         run.return_value = ("client\t/dev/test\t$1:@1\t42/7\n"
-                            "window\t$1:@1\ts1\t0\tOne\tshell\n"
-                            "window\t$2:@2\ts2\t0\tTwo\tshell")
+                            "window\t$1:@1\ts1\t0\tOne\tshell\t41-100\n"
+                            "window\t$2:@2\ts2\t0\tTwo\tshell\t41-100")
         windows = deck.state("chosen")["windows"]
         self.assertEqual([(w["name"], w["active"]) for w in windows], [("One", True)])
+
+    @patch.object(bridge, "run")
+    def test_pinned_tmux_window_rejects_recycled_ids_after_restart(self, run):
+        run.return_value = "42-101\n/dev/test\t$1:@1\t57/9"
+        with self.assertRaisesRegex(ValueError, "server restarted"):
+            self.server.deck.action("/tmux/41-100/$1:@1")
+        self.assertEqual(run.call_count, 1)
 
     @patch.object(bridge, "run")
     def test_reused_tty_cannot_switch_an_unrelated_client(self, run):

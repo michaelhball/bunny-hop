@@ -1,11 +1,13 @@
 """Exercise certificate-pinned local-network pairing on the Linux CI emulator."""
 import shlex
 import re
+import json
 import tempfile
 import threading
 from pathlib import Path
 from unittest.mock import Mock
 from urllib.parse import urlencode
+from xml.etree import ElementTree
 
 from android.tests.scanner_smoke import adb, save_text, tap, wait_for_text
 from mac import companion
@@ -29,6 +31,31 @@ def present_invite(port, fingerprint, invite):
     adb("shell", "am start -a android.intent.action.VIEW -n dev.bunnyhop/.DeckActivity -d " + link)
     tap("Pair")
 
+APK = "android/app/build/outputs/apk/debug/app-debug.apk"
+
+
+def verify_legacy_upgrade():
+    # Seed only the previous release's on-device layout in this disposable
+    # debug install. The next normal activity launch must migrate it once.
+    adb("shell", "am", "force-stop", "dev.bunnyhop")
+    root = ElementTree.Element("map")
+    def pref(key, obj):
+        ElementTree.SubElement(root, "string", name=key).text = json.dumps(obj)
+    pin = dict(label="Vara AI", kind="Brave Browser window", route="/apps/com.brave.Browser/window")
+    pref("deckPages", [dict(title="Saved work", pins=[pin]), dict(title="Personal", pins=[])])
+    pref("tmuxPins", [dict(label="Slack", kind="Mac app", route="/apps/com.tinyspeck.slackmacgap")])
+    ElementTree.SubElement(root, "int", name="currentPage", value="1")
+    xml = shlex.quote(ElementTree.tostring(root, encoding="unicode"))
+    write = "mkdir -p shared_prefs && printf %s " + xml + " > shared_prefs/DeckActivity.xml"
+    adb("shell", "run-as dev.bunnyhop sh -c " + shlex.quote(write))
+    adb("install", "-r", APK)
+    adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
+    assert wait_for_text("Saved work").get("selected") == "true"
+    wait_for_text("Vara AI, Brave Browser window")
+    tap("tmux")
+    wait_for_text("Slack, Mac app")
+    adb("shell", "pm", "clear", "dev.bunnyhop")
+
 
 def run():
     assert adb("shell", "getprop", "ro.kernel.qemu") == "1", "Use a disposable emulator."
@@ -37,12 +64,13 @@ def run():
     adb("shell", "wm", "density", "320")
     adb("shell", "wm", "size", "800x1600")
     adb("shell", "wm", "user-rotation", "lock", "0")
+    verify_legacy_upgrade()
     with tempfile.TemporaryDirectory() as temp:
         directory = Path(temp)
         context, fingerprint = companion.identity(directory)
         devices = companion.Devices(directory / "phones")
         deck = Mock()
-        windows = [dict(target=f"$0:@{i}", name=name, detail=f"work · window {i}", active=i == 0)
+        windows = [dict(target=f"$0:@{i}", pinRoute=f"/tmux/42-100/$0:@{i}", name=name, detail=f"work · window {i}", active=i == 0)
                    for i, name in enumerate(["First", "Second"])]
         deck.state.return_value = {"notice": "", "windows": windows}
         deck.action_lock = threading.Lock()
@@ -75,6 +103,11 @@ def run():
                 tap("Connection details", scroll=True)
                 wait_for_text("Local network\n" + cipher)
                 tap("OK")
+                wait_for_text("+  Add your first page")
+                tap("Add a page")
+                tap("Live tmux windows")
+                wait_for_text("tmux", editable=True)
+                tap("Save")
 
                 def verify_columns(count):
                     for _ in range(4):
@@ -112,20 +145,36 @@ def run():
                 wait_for_text("Notes, Mac app")
                 assert any(call.args[0] == "/apps/org.example.notes" for call in deck.action.call_args_list)
 
+                tap("Add a page")
+                tap("Blank page")
+                save_text("", "Work")
+                tap("Add a button")
+                tap("tmux window")
+                tap("Research · work · window 1")
+                tap("Research, tmux window")
                 tap("Work", hold=True)
                 tap("Rename page")
                 save_text("Work", "Studio")
                 wait_for_text("Studio")
+                tap("Studio", hold=True)
+                tap("Show live tmux windows")
+                wait_for_text("First, work · window 0")
+                assert any(call.args[0] == "/tmux/42-100/$0:@1" for call in deck.action.call_args_list)
                 tap("Add a page")
+                tap("Blank page")
                 save_text("", "Tiny")
                 tap("Tiny", hold=True)
                 tap("Delete page")
                 tap("Delete")
                 tap("tmux")
-                adb("shell", "am", "force-stop", "dev.bunnyhop")
+                wait_for_text("Notes, Mac app")
+                adb("install", "-r", APK)
                 adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
                 wait_for_text("Connected to Mac")
                 wait_for_text("Notes, Mac app")
+                tap("Studio")
+                wait_for_text("Research, tmux window")
+                wait_for_text("First, work · window 0")
                 devices.revoke()
                 wait_for_text("Disconnected by Mac. Pair again to reconnect.")
                 wait_for_text("Pair Mac")

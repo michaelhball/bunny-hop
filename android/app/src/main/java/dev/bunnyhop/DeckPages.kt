@@ -10,29 +10,50 @@ fun pin(label: String, kind: String, route: String) = JSONObject()
     .put("label", label).put("kind", kind).put("route", route)
 
 class DeckPages(private val prefs: SharedPreferences) {
-    private val pages = runCatching { JSONArray(prefs.getString("deckPages", "[]")) }.getOrDefault(JSONArray())
-    private val tmuxPins = runCatching { JSONArray(prefs.getString("tmuxPins", "[]")) }.getOrDefault(JSONArray())
+    private fun savedList(key: String) = JSONArray(prefs.getString(key, "[]"))
+    private val pages: JSONArray
+
     init {
-        if (!prefs.contains("deckPages")) {
-            val old = runCatching { JSONArray(prefs.getString("pins", "[]")) }.getOrDefault(JSONArray())
-            add("Work", JSONArray(old.objects().map {
-                pin(it.string("name") + " · " + it.string("location"), "iTerm tab", "/tab/" + it.string("id"))
-            }))
-            add("Personal")
+        if (prefs.getInt("layoutVersion", 0) >= 2) {
+            pages = savedList("deckPages")
+        } else {
+            pages = JSONArray()
+            // The first page in the old layout was implicit, so preserve it at
+            // index zero. Existing selected-page indices continue to match.
+            if (prefs.contains("deckPages") || prefs.contains("tmuxPins") || prefs.contains("pins")) {
+                pages.put(page("tmux", true, savedList("tmuxPins")))
+                if (prefs.contains("deckPages")) {
+                    for (entry in savedList("deckPages").objects()) pages.put(entry)
+                } else {
+                    val oldPins = savedList("pins").objects().map {
+                        pin(it.string("name") + " · " + it.string("location"), "iTerm tab", "/tab/" + it.string("id"))
+                    }
+                    pages.put(page("Work", false, JSONArray(oldPins)))
+                    pages.put(page("Personal", false))
+                }
+            }
+            save()
         }
     }
+
+    private fun page(title: String, live: Boolean, pins: JSONArray = JSONArray()) =
+        JSONObject().put("title", title).put("liveTmux", live).put("pins", pins)
+
     val count get() = pages.length()
-    fun title(page: Int) = if (page == 0) "tmux" else pages.getJSONObject(page - 1).getString("title")
-    fun pins(page: Int): JSONArray = if (page == 0) tmuxPins else pages.getJSONObject(page - 1).getJSONArray("pins")
-    fun add(name: String, pins: JSONArray = JSONArray()) {
-        pages.put(JSONObject().put("title", name).put("pins", pins)); save()
-    }
-    fun rename(page: Int, name: String) { pages.getJSONObject(page - 1).put("title", name); save() }
-    fun delete(page: Int) { require(page in 1..count); pages.remove(page - 1); save() }
+    fun title(index: Int): String = pages.getJSONObject(index).getString("title")
+    fun pins(index: Int): JSONArray = pages.getJSONObject(index).getJSONArray("pins")
+    fun live(index: Int): Boolean = pages.optJSONObject(index)?.optBoolean("liveTmux") == true
+    fun add(name: String, live: Boolean) { pages.put(page(name, live)); save() }
+    fun setLive(index: Int, live: Boolean) { pages.getJSONObject(index).put("liveTmux", live); save() }
+    fun rename(index: Int, name: String) { pages.getJSONObject(index).put("title", name); save() }
+    fun delete(index: Int) { require(index in 0 until count); pages.remove(index); save() }
     fun addPin(page: Int, entry: JSONObject) {
         if (pins(page).objects().none { it.string("route") == entry.string("route") }) {
             pins(page).put(entry); save()
         }
     }
-    fun save() { prefs.edit().putString("deckPages", pages.toString()).putString("tmuxPins", tmuxPins.toString()).apply() }
+    fun save() {
+        prefs.edit().putInt("layoutVersion", 2).putString("deckPages", pages.toString())
+            .remove("pins").remove("tmuxPins").apply()
+    }
 }

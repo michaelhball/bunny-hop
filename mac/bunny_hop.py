@@ -18,6 +18,9 @@ else:
 
 TARGET = re.compile(r"\$[0-9]+:@[0-9]+")
 RENAME = re.compile(r"/window/(" + TARGET.pattern + r")/rename")
+TMUX_SERVER = "#{pid}-#{start_time}"
+INSTANCE = re.compile(r"[0-9]+-[0-9]+")
+PINNED_WINDOW = re.compile(r"/tmux/(" + INSTANCE.pattern + ")/(" + TARGET.pattern + ")")
 ITERM_SCRIPT = str(Path(__file__).with_name("iterm.js"))
 SESSION_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 APPS = {"slack": "com.tinyspeck.slackmacgap", "codex": "com.openai.codex"}
@@ -45,8 +48,13 @@ class Deck:
         self.focus = ItermFocus(ITERM_SCRIPT)
         self.mac_apps = ScriptWorker(Path(__file__).with_name("mac_apps.js"))
 
-    def clients(self):
-        rows = run("tmux", "list-clients", "-F", CLIENT_FORMAT).splitlines()
+    def clients(self, expected_server=None):
+        args = ["list-clients", "-F", CLIENT_FORMAT]
+        if expected_server:
+            args = ["display-message", "-p", TMUX_SERVER, ";", *args]
+        rows = run("tmux", *args).splitlines()
+        if expected_server and (not rows or rows.pop(0) != expected_server):
+            raise ValueError("This tmux server restarted. Pin the window again.")
         return self.parse_clients(rows)
 
     @staticmethod
@@ -112,7 +120,7 @@ class Deck:
         try:
             # tmux executes both queries with a single connection to its server.
             rows = run("tmux", "list-clients", "-F", "client\t" + CLIENT_FORMAT, ";",
-                       "list-windows", "-a", "-F", "window\t" + WINDOW_FORMAT).splitlines()
+                       "list-windows", "-a", "-F", "window\t" + WINDOW_FORMAT + "\t" + TMUX_SERVER).splitlines()
             clients = self.parse_clients(row[7:] for row in rows if row.startswith("client\t"))
             client = self.source_tab(source, clients)["tty"] if source else self.choose_client(clients)
             active = clients[client][0]
@@ -122,13 +130,16 @@ class Deck:
                     continue
                 line = row[len("window\t"):]
                 fields = line.split("\t")
-                if len(fields) != 5:
+                if len(fields) != 6:
                     continue
-                target, session, window, name, command = fields
+                target, session, window, name, command, instance = fields
                 if source and not target.startswith(session_prefix):
                     continue
-                windows.append(dict(target=target, name=name, detail=f"{session}  ·  window {window}  ·  {command}",
-                                  active=target == active))
+                item = dict(target=target, name=name, detail=f"{session}  ·  window {window}  ·  {command}",
+                            active=target == active)
+                if INSTANCE.fullmatch(instance):
+                    item["pinRoute"] = f"/tmux/{instance}/{target}"
+                windows.append(item)
         except ValueError as exc:
             notice = str(exc)
         return {"windows": windows, "notice": notice}
@@ -162,8 +173,8 @@ class Deck:
                                    "window": parts[3] if len(parts) == 4 else None},
                                   timeout=45 if listing else 4)
 
-    def window_client(self, target, source):
-        clients = self.clients()
+    def window_client(self, target, source, expected_server=None):
+        clients = self.clients(expected_server)
         if source:
             client = self.source_tab(source, clients)["tty"]
             if clients[client][0].partition(":")[0] != target.partition(":")[0]:
@@ -185,6 +196,9 @@ class Deck:
         run("tmux", "rename-window", "-t", target, "--", literal)
 
     def action(self, path, source=None):
+        pinned = PINNED_WINDOW.fullmatch(path)
+        if pinned:
+            path = "/window/" + pinned[2]
         if path == "/mic":
             run("open", "-g", "superwhisper://record")
         elif path.startswith("/chat/"):
@@ -201,7 +215,7 @@ class Deck:
             self.activate(path[5:])
         elif path.startswith("/window/") and TARGET.fullmatch(path[8:]):
             target = path[8:]
-            client, identity = self.window_client(target, source)
+            client, identity = self.window_client(target, source, pinned[1] if pinned else None)
             if not source and self.terminal.lower() in {"iterm", "iterm2", "iterm.app", "iterm2.app"}:
                 source = self.iterm_source(client, identity)
             if source and self.focus_tab(source) != client:

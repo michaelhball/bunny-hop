@@ -51,7 +51,7 @@ class TmuxIntegrationTest(unittest.TestCase):
                     self.assertEqual([(w["name"], w["active"]) for w in state],
                                      [("First", True), ("-bunny #{session_name} 🐇;", False)])
                     self.assertEqual(tmux("display", "-p", "-t", second, "#{session_name}"), "test")
-                    deck.action("/window/" + second)
+                    deck.action(state[1]["pinRoute"])
                     deck.rename_window(second, "Renamed")
                     self.assertEqual([w["name"] for w in deck.state()["windows"] if w["active"]], ["Renamed"])
                     tmux("kill-window", "-t", second)
