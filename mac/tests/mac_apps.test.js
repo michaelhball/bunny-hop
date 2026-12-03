@@ -66,6 +66,20 @@ for (const bundle of ["org.example.notes", "com.brave.Browser"]) {
         assert.throws(() => f.call("focus", initial[1].id));
     });
 }
+test("a same-title replacement in the same Brave process needs its own pin", () => {
+    const f = fixture("com.brave.Browser");
+    const old = f.call("windows").items[1];
+    f.call("focus", old.id);
+    f.windows[1].alive = false;
+    f.windows.push({number: 3, title: old.name, alive: true});
+
+    const replacement = f.call("windows").items[1];
+    assert.equal(replacement.name, old.name);
+    assert.notEqual(replacement.id, old.id);
+    assert.throws(() => f.call("focus", old.id), /window has closed/);
+    f.call("focus", replacement.id);
+    assert.equal(f.focused(), 3);
+});
 test("whole-app activation works without Accessibility permission", () => {
     const f = fixture("org.example.notes");
     f.denyAX();
