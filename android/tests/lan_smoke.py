@@ -10,7 +10,7 @@ from unittest.mock import Mock
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 
-from android.tests.scanner_smoke import adb, save_text, tap, wait_for_text
+from android.tests.scanner_smoke import adb, expect_rotation, save_text, tap, wait_for_text
 from mac import companion
 
 
@@ -166,6 +166,10 @@ def run():
                 verify_columns(1)
                 adb("shell", "wm", "size", "800x1600")
                 verify_columns(2)
+                adb("shell", "wm", "density", "480")
+                verify_columns(1)
+                adb("shell", "wm", "density", "320")
+                verify_columns(2)
                 windows[0]["claudeStatus"] = "busy"
                 windows[1]["claudeStatus"] = "waiting"
                 wait_for_text("First, work · window 0, Claude Working")
@@ -226,10 +230,25 @@ def run():
                 adb("shell", "input", "keyevent", "KEYCODE_DEL")
                 tap("Save")
                 wait_for_text("Enter a value to save.")
-                adb("shell", "input", "text", "Studio")
-                wait_for_text("Studio", editable=True)
-                adb("shell", "input", "keyevent", "KEYCODE_ENTER")
-                wait_for_text("Studio")
+                adb("shell", "input", "text", "Stu")
+                def draft_width():
+                    field = wait_for_text("Stu", editable=True)
+                    left, _, right, _ = map(int, re.findall(r"\d+", field.get("bounds")))
+                    return right - left
+                portrait_width = draft_width()
+                try:
+                    adb("shell", "wm", "user-rotation", "lock", "1")
+                    expect_rotation("Stu", "1")
+                    assert draft_width() > portrait_width, "The editor did not adapt to the landscape window"
+                    adb("shell", "input", "text", "dio")
+                    wait_for_text("Studio", editable=True)
+                    wait_for_text("Save")
+                    screenshot("rename-page-landscape")
+                    adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+                    assert wait_for_text("Studio").get("selected") == "true"
+                finally:
+                    adb("shell", "wm", "user-rotation", "lock", "0")
+                expect_rotation("Studio", "0")
                 tap("Studio", hold=True)
                 tap("Show live tmux windows")
                 wait_for_text("First, work · window 0")

@@ -424,7 +424,7 @@ class DeckActivity : Activity() {
             }
             background = outline(false)
             setOnFocusChangeListener { _, focused -> background = outline(focused) }
-            setText(initial); setSelectAllOnFocus(true)
+            setText(initial)
         }
         panel.addView(field, params().apply { topMargin = dp(18) })
         val feedback = label("", 14, Color.rgb(255, 178, 169)).apply {
@@ -478,9 +478,18 @@ class DeckActivity : Activity() {
                 true
             } else false
         }
+        // The deck surface already excludes system bars, cutouts and outer margins.
+        fun fit(width: Int) {
+            if (width > 0) window.setLayout(minOf(dp(440), width), WindowManager.LayoutParams.WRAP_CONTENT)
+        }
+        val resizeEditor = View.OnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            if (right - left != oldRight - oldLeft) fit(right - left)
+        }
+        surface.addOnLayoutChangeListener(resizeEditor)
+        dialog.setOnDismissListener { surface.removeOnLayoutChangeListener(resizeEditor) }
         field.requestFocus()
         dialog.show()
-        window.setLayout(minOf(dp(440), resources.displayMetrics.widthPixels - dp(32)), WindowManager.LayoutParams.WRAP_CONTENT)
+        fit(surface.width)
         field.selectAll()
     }
     private fun updateClientPrompt() {

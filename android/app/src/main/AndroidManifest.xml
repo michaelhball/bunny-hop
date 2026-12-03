@@ -10,7 +10,8 @@
         <activity android:name=".PairScannerActivity" android:exported="false"
             android:screenOrientation="behind" android:theme="@style/zxing_CaptureTheme"
             android:windowSoftInputMode="stateAlwaysHidden" />
-        <activity android:name=".DeckActivity" android:exported="true">
+        <activity android:name=".DeckActivity" android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
