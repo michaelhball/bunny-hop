@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   verify:
-    runs-on: macos-15
+    runs-on: macos-latest
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -18,6 +18,8 @@ jobs:
       - run: command -v tmux || brew install tmux
       - run: node --test mac/tests/mac_apps.test.js
       - run: mac/build.sh
+      - name: Verify the pairing QR round trip
+        run: xcrun swiftc mac/app/PairingQR.swift mac/tests/qr/main.swift -o mac/build/qr-test && mac/build/qr-test
       - name: Run companion and transport tests with the bundled runtime
         run: '"mac/build/bunny hop.app/Contents/Resources/runtime/bin/python3" -B -m unittest discover -s mac/tests -v'
       - run: codesign --verify "mac/build/bunny hop.app"

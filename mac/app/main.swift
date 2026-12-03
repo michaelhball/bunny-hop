@@ -73,14 +73,12 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         send("pair")
     }
     private func showPairing(_ link: String) {
-        let qr = CIFilter(name: "CIQRCodeGenerator")!
-        qr.setValue(Data(link.utf8), forKey: "inputMessage")
-        qr.setValue("M", forKey: "inputCorrectionLevel")
-        guard let output = qr.outputImage else { return }
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
-        guard let bitmap = CIContext().createCGImage(scaled, from: scaled.extent) else { return }
+        guard let bitmap = PairingQR.image(for: link) else {
+            state.title = "Could not render QR code. Try pairing again."
+            return
+        }
         let image = NSImageView()
-        image.image = NSImage(cgImage: bitmap, size: .zero)
+        image.image = NSImage(cgImage: bitmap, size: NSSize(width: bitmap.width, height: bitmap.height))
         image.imageScaling = .scaleProportionallyUpOrDown
         image.wantsLayer = true
         image.layer?.backgroundColor = NSColor.white.cgColor
