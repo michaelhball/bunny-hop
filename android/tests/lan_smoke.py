@@ -48,9 +48,7 @@ def screenshot(name):
     adb("pull", remote, str(dest / (name + ".png")))
 
 
-def tap_keyboard_done():
-    # Tap the lower right action key on the emulator's AOSP keyboard. Exercise
-    # the soft IME action itself, in addition to the hardware Enter test.
+def keyboard_frame():
     for _ in range(10):
         display = adb("shell", "dumpsys", "window", "displays")
         def frame(kind):
@@ -64,12 +62,17 @@ def tap_keyboard_done():
             left, top, right, bottom = ime
             if nav and top < nav[1] < bottom:
                 bottom = nav[1]
-            x = left + (right - left) * 0.94
-            y = bottom - (bottom - top) * 0.12
-            adb("shell", "input", "tap", str(round(x)), str(round(y)))
-            return
+            return left, top, right, bottom
         time.sleep(.2)
     raise AssertionError("The soft keyboard did not open")
+
+
+def tap_keyboard_done():
+    # Tap the lower right action key on the emulator's AOSP keyboard.
+    left, top, right, bottom = keyboard_frame()
+    x = left + (right - left) * 0.94
+    y = bottom - (bottom - top) * 0.12
+    adb("shell", "input", "tap", str(round(x)), str(round(y)))
 
 
 def verify_legacy_upgrade():
@@ -242,8 +245,13 @@ def run():
                     assert draft_width() > portrait_width, "The editor did not adapt to the landscape window"
                     adb("shell", "input", "text", "dio")
                     wait_for_text("Studio", editable=True)
-                    wait_for_text("Save")
                     screenshot("rename-page-landscape")
+                    keyboard_top = keyboard_frame()[1]
+                    for action in ("Save", "Cancel"):
+                        bounds = wait_for_text(action).get("bounds")
+                        _, top, _, bottom = map(int, re.findall(r"\d+", bounds))
+                        # The emulator runs at 320 dpi. All 48 dp of the touch target must be visible.
+                        assert bottom - top >= 96 and bottom <= keyboard_top, (action, bounds, keyboard_top)
                     adb("shell", "input", "keyevent", "KEYCODE_ENTER")
                     assert wait_for_text("Studio").get("selected") == "true"
                 finally:

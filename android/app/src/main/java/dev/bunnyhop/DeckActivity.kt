@@ -406,11 +406,11 @@ class DeckActivity : Activity() {
 
     private fun editor(title: String, initial: String, hint: String, saveValue: (String, (String?) -> Unit) -> Unit) {
         val dialog = Dialog(this).apply { requestWindowFeature(Window.FEATURE_NO_TITLE); setTitle(title) }
-        val panel = column().apply {
-            setPadding(dp(22), dp(22), dp(22), dp(18))
-            background = background(Color.rgb(38, 32, 43), 22)
-        }
-        panel.addView(label(title, 23).apply { setTypeface(typeface, Typeface.BOLD) })
+        val panel = column().apply { background = background(Color.rgb(38, 32, 43), 22) }
+        val heading = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        val titleView = label(title, 23).apply { setTypeface(typeface, Typeface.BOLD) }
+        heading.addView(titleView, LinearLayout.LayoutParams(0, -2, 1f))
+        panel.addView(heading)
         val field = EditText(this).apply {
             setSingleLine()
             imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
@@ -426,7 +426,7 @@ class DeckActivity : Activity() {
             setOnFocusChangeListener { _, focused -> background = outline(focused) }
             setText(initial)
         }
-        panel.addView(field, params().apply { topMargin = dp(18) })
+        panel.addView(field, params())
         val feedback = label("", 14, Color.rgb(255, 178, 169)).apply {
             visibility = View.GONE; accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
         }
@@ -443,7 +443,6 @@ class DeckActivity : Activity() {
             control.minHeight = dp(48)
             actions.addView(control, params(-2, -2).apply { marginStart = dp(8) })
         }
-        panel.addView(actions, params().apply { topMargin = dp(18) })
         dialog.setContentView(ScrollView(this).apply { addView(panel); isVerticalScrollBarEnabled = false })
         val window = requireNotNull(dialog.window)
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
@@ -478,13 +477,25 @@ class DeckActivity : Activity() {
                 true
             } else false
         }
-        // The deck surface already excludes system bars, cutouts and outer margins.
+        var compactLayout: Boolean? = null
         fun fit(width: Int) {
-            if (width > 0) window.setLayout(minOf(dp(440), width), WindowManager.LayoutParams.WRAP_CONTENT)
+            // The deck surface already excludes system bars, cutouts and outer margins.
+            val editorWidth = minOf(dp(440), width)
+            if (editorWidth > 0 && window.attributes.width != editorWidth) {
+                window.setLayout(editorWidth, WindowManager.LayoutParams.WRAP_CONTENT)
+            }
+            val compact = surface.rootView.height in 1 until dp(480) && width >= dp(300)
+            if (compact == compactLayout) return
+            compactLayout = compact
+            (actions.parent as? LinearLayout)?.removeView(actions)
+            val side = dp(if (compact) 14 else 22)
+            panel.setPadding(side, dp(if (compact) 8 else 22), side, dp(if (compact) 10 else 18))
+            titleView.textSize = if (compact) 20f else 23f
+            field.layoutParams = params().apply { topMargin = dp(if (compact) 6 else 18) }
+            if (compact) heading.addView(actions, params(-2, -2))
+            else panel.addView(actions, params().apply { topMargin = dp(18) })
         }
-        val resizeEditor = View.OnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
-            if (right - left != oldRight - oldLeft) fit(right - left)
-        }
+        val resizeEditor = View.OnLayoutChangeListener { _, left, _, right, _, _, _, _, _ -> fit(right - left) }
         surface.addOnLayoutChangeListener(resizeEditor)
         dialog.setOnDismissListener { surface.removeOnLayoutChangeListener(resizeEditor) }
         field.requestFocus()
