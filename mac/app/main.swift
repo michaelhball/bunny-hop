@@ -13,6 +13,8 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
     private var panel: NSWindow?
     private var expiry: Timer?
     private var displayedLink: String?
+    private var networkLinks = [String]()
+    private weak var pairingImage: NSImageView?
     private var needsInitialPairingCheck = true
     private var pairingRequested = false
 
@@ -70,12 +72,20 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
             }
             if json["paired"] as? Bool == true { panel?.close() }
             if let error = json["error"] as? String {
+                let wasPairing = pairingRequested
                 pairingRequested = false
                 state.title = error
+                if wasPairing {
+                    let alert = NSAlert()
+                    alert.messageText = "Pair your phone"
+                    alert.informativeText = error
+                    NSApp.activate(ignoringOtherApps: true)
+                    alert.runModal()
+                }
             }
-            if let link = json["link"] as? String {
+            if let networks = json["networks"] as? [[String: String]] {
                 pairingRequested = false
-                showPairing(link)
+                showPairing(networks)
             }
         }
     }
@@ -95,30 +105,42 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         pairingRequested = true
         send("pair")
     }
-    private func showPairing(_ link: String) {
-        guard let bitmap = PairingQR.image(for: link) else {
-            state.title = "Could not render QR code. Try pairing again."
-            return
-        }
+    private func showPairing(_ networks: [[String: String]]) {
         let image = NSImageView()
-        image.image = NSImage(cgImage: bitmap, size: NSSize(width: bitmap.width, height: bitmap.height))
+        pairingImage = image
         image.imageScaling = .scaleProportionallyUpOrDown
         image.wantsLayer = true
         image.layer?.backgroundColor = NSColor.white.cgColor
         let title = NSTextField(labelWithString: "Pair your phone")
         title.font = .systemFont(ofSize: 24, weight: .semibold)
-        let hint = NSTextField(wrappingLabelWithString: "Open bunny hop on Android and tap Scan Mac QR code. Choose Wi-Fi on the same network or USB with port forwarding. This code works once and expires in 3 minutes.")
+        let hint = NSTextField(wrappingLabelWithString: "Connect your phone to the same local network and tap Scan Mac QR code in bunny hop. This code works once and expires in 3 minutes.")
         hint.preferredMaxLayoutWidth = 300
-        displayedLink = link
         let copy = NSButton(title: "Copy pairing link", target: self, action: #selector(copyLink))
-        let stack = NSStackView(views: [title, image, hint, copy])
+        networkLinks = networks.compactMap { $0["link"] }
+        guard networkLinks.count == networks.count, let first = networkLinks.first, displayQR(first) else {
+            state.title = "Could not render QR code. Try pairing again."
+            return
+        }
+        var views: [NSView] = [title]
+        if networks.count > 1 {
+            let picker = NSPopUpButton()
+            picker.setAccessibilityLabel("Local network")
+            for entry in networks {
+                picker.addItem(withTitle: "\(entry["interface"] ?? "") · \(entry["host"] ?? "")")
+            }
+            picker.target = self
+            picker.action = #selector(changeNetwork(_:))
+            views.append(picker)
+        }
+        views.append(contentsOf: [image, hint, copy])
+        let stack = NSStackView(views: views)
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 16
         stack.edgeInsets = NSEdgeInsets(top: 22, left: 22, bottom: 22, right: 22)
         image.widthAnchor.constraint(equalToConstant: 272).isActive = true
         image.heightAnchor.constraint(equalToConstant: 272).isActive = true
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 364, height: 490),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 364, height: networks.count > 1 ? 535 : 490),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "bunny hop"
         window.contentView = stack
@@ -131,6 +153,17 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         expiry?.invalidate()
         expiry = Timer.scheduledTimer(withTimeInterval: 180, repeats: false) { [weak window] _ in window?.close() }
     }
+    private func displayQR(_ link: String) -> Bool {
+        guard let bitmap = PairingQR.image(for: link), let pairingImage else { return false }
+        pairingImage.image = NSImage(cgImage: bitmap, size: NSSize(width: bitmap.width, height: bitmap.height))
+        displayedLink = link
+        return true
+    }
+    @objc func changeNetwork(_ sender: NSPopUpButton) {
+        let index = sender.indexOfSelectedItem
+        guard networkLinks.indices.contains(index) else { return }
+        if !displayQR(networkLinks[index]) { panel?.close(); state.title = "Try pairing again." }
+    }
     @objc func copyLink() {
         guard let link = displayedLink else { return }
         let board = NSPasteboard.general
@@ -141,6 +174,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
     func windowWillClose(_ notification: Notification) {
         expiry?.invalidate()
         displayedLink = nil
+        networkLinks.removeAll()
         panel = nil
         send("cancel")
     }

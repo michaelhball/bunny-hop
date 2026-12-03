@@ -1,10 +1,11 @@
 """TLS transport and local menu-bar control pipe for the bundled Mac app."""
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
+import re
 import secrets
-import socket
 import ssl
 import subprocess
 import sys
@@ -92,6 +93,10 @@ class LANServer(ThreadingHTTPServer):
         self.slots = threading.BoundedSemaphore(32)
         super().__init__(address, LANHandler)
 
+    def verify_request(self, request, address):
+        # A forwarded Android debugging connection arrives from loopback.
+        return not ipaddress.IPv4Address(address[0]).is_loopback
+
     def process_request(self, request, address):
         if not self.slots.acquire(blocking=False):
             return self.close_request(request)
@@ -130,14 +135,35 @@ def identity(root):
     return context, hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert)).hexdigest()
 
 
-def address():
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-        # Route lookup only. No packets are sent.
-        try:
-            probe.connect(("192.0.2.1", 9))
-        except OSError:
-            return "127.0.0.1"  # USB forwarding also works on an offline Mac.
-        return probe.getsockname()[0]
+def lan_addresses(config):
+    """Read assigned addresses on active Mac Ethernet and Wi-Fi interfaces."""
+    networks = {}
+    for block in re.split(r"\n(?=\S)", config):
+        header = re.match(r"(en\d+): flags=\w+<([^>]+)>", block)
+        if not header or not {"UP", "RUNNING"} <= set(header[2].split(",")):
+            continue
+        if re.search(r"^\s*status:\s+inactive\s*$", block, re.MULTILINE):
+            continue
+        for value in re.findall(r"^\s+inet ([\d.]+)\s", block, re.MULTILINE):
+            ip = ipaddress.IPv4Address(value)
+            if not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_reserved):
+                networks.setdefault(value, header[1])
+    return networks
+
+
+def pairing_networks(devices, fingerprint):
+    try:
+        result = subprocess.run(["/sbin/ifconfig", "-a", "inet"], capture_output=True,
+                                text=True, check=True, timeout=3)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Could not read the Mac’s local network addresses. Try pairing again.") from exc
+    networks = lan_addresses(result.stdout)
+    if not networks:
+        raise ValueError("Connect this Mac to Wi-Fi or Ethernet, then open pairing again.")
+    invite = devices.issue()
+    return [{"interface": interface, "host": host, "link": "bunnyhop://pair?" + urlencode(
+                dict(host=host, port=PORT, fp=fingerprint, invite=invite))}
+            for host, interface in networks.items()]
 
 
 def emit(**event):
@@ -157,9 +183,7 @@ def main():
             for command in sys.stdin:
                 try:
                     if command.strip() == "pair":
-                        link = "bunnyhop://pair?" + urlencode(dict(host=address(), port=PORT,
-                            fp=fingerprint, invite=devices.issue()))
-                        emit(link=link)
+                        emit(networks=pairing_networks(devices, fingerprint))
                     elif command.strip() == "revoke":
                         devices.revoke()
                         emit(ready=True, devices=0)
@@ -168,7 +192,7 @@ def main():
                     elif command.strip() == "cancel":
                         with devices.lock:
                             devices.invite = ""
-                except OSError as exc:
+                except (OSError, ValueError) as exc:
                     emit(error=str(exc))
         finally:
             server.shutdown()

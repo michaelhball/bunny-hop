@@ -23,9 +23,14 @@ import javax.net.ssl.X509TrustManager
 class MacError(message: String) : IOException(message)
 
 data class Pairing(val host: String, val port: Int, val fingerprint: String, val invite: String) {
-    fun overUsb() = copy(host = "127.0.0.1")
-
     companion object {
+        fun isLanHost(host: String): Boolean {
+            val parts = host.split('.')
+            return parts.size == 4 &&
+                parts.all { it.matches(Regex("0|[1-9][0-9]{0,2}")) && it.toInt() <= 255 } &&
+                parts.first().toInt() in 1..223 && parts.first() != "127"
+        }
+
         fun parse(input: String): Pairing {
             val uri = URI(input.trim())
             require(uri.scheme == "bunnyhop" && uri.rawAuthority == "pair" && uri.path.isNullOrEmpty() && uri.fragment == null)
@@ -33,8 +38,7 @@ data class Pairing(val host: String, val port: Int, val fingerprint: String, val
             require(fields.size == 4 && fields.all { it.size == 2 } && fields.map { it[0] }.toSet().size == 4)
             val args = fields.associate { it[0] to it[1] }
             val host = args["host"].orEmpty()
-            val parts = host.split('.')
-            require(parts.size == 4 && parts.all { it.matches(Regex("[0-9]{1,3}")) && it.toInt() in 0..255 })
+            require(isLanHost(host))
             val port = args["port"]?.toIntOrNull()
             require(port in 1..65535)
             val fp = args["fp"].orEmpty()
@@ -46,11 +50,12 @@ data class Pairing(val host: String, val port: Int, val fingerprint: String, val
 }
 
 class MacConnection private constructor(private val url: String, private val token: String, fingerprint: String) {
-    val transport = if (URL(url).host == "127.0.0.1") "USB" else "Wi-Fi"
     @Volatile var cipherSuite: String? = null
         private set
     private val sockets = run {
-        require(URL(url).protocol == "https" && fingerprint.matches(Regex("[a-f0-9]{64}")))
+        val endpoint = URL(url)
+        require(endpoint.protocol == "https" && Pairing.isLanHost(endpoint.host))
+        require(fingerprint.matches(Regex("[a-f0-9]{64}")))
         val expected = fingerprint.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
         val trust = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
@@ -121,7 +126,14 @@ class MacConnection private constructor(private val url: String, private val tok
                 val cipher = Cipher.getInstance("AES/GCM/NoPadding")
                 cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes.copyOfRange(0, 12)))
                 val data = JSONObject(String(cipher.doFinal(bytes.copyOfRange(12, bytes.size))))
-                MacConnection(data.getString("url"), data.getString("token"), data.getString("fp"))
+                val url = data.getString("url")
+                if (URL(url).host.startsWith("127.")) {
+                    // Retire saved USB forwards while preserving the user's pages and pins.
+                    prefs.edit().remove("pairedMac").apply()
+                    null
+                } else {
+                    MacConnection(url, data.getString("token"), data.getString("fp"))
+                }
             }.getOrNull()
         }
     }

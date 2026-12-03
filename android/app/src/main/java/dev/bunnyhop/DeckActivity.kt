@@ -206,7 +206,7 @@ class DeckActivity : Activity() {
             }
             "New page" -> input("Name this page") { deck.add(it); showPage(deck.count) }
             "Connection details" -> mac?.let {
-                message("Connection details", "${it.transport}\n${it.cipherSuite ?: "Waiting for a secure connection"}")
+                message("Connection details", "Local network\n${it.cipherSuite ?: "Waiting for a secure connection"}")
             }
             "Rename page" -> input("Rename page", deck.title(page)) { deck.rename(page, it); showPage(page) }
             "Delete page" -> AlertDialog.Builder(this).setTitle("Delete " + deck.title(page) + "?")
@@ -309,17 +309,10 @@ class DeckActivity : Activity() {
     private fun confirmPair(link: String) {
         val pairing = runCatching { Pairing.parse(link) }.getOrNull()
         if (pairing == null) { message("Invalid pairing code", "Use the QR code from the bunny hop menu on your Mac."); return }
-        val dialog = AlertDialog.Builder(this).setTitle("Pair with Mac?")
-            .setNeutralButton("USB") { _, _ -> pair(pairing.overUsb()) }
-            .setNegativeButton("Cancel", null)
-        val usbHelp = "USB uses a cable with port forwarding set up on the Mac."
-        if (pairing.host == "127.0.0.1") {
-            dialog.setMessage(usbHelp)
-        } else {
-            dialog.setMessage("Wi-Fi connects to ${pairing.host}. $usbHelp")
-            dialog.setPositiveButton("Wi-Fi") { _, _ -> pair(pairing) }
-        }
-        dialog.show()
+        AlertDialog.Builder(this).setTitle("Pair with Mac?")
+            .setMessage("Connect securely to ${pairing.host} on your local network.")
+            .setPositiveButton("Pair") { _, _ -> pair(pairing) }
+            .setNegativeButton("Cancel", null).show()
     }
     private fun pair(pairing: Pairing) {
         config.execute {
@@ -377,7 +370,7 @@ class DeckActivity : Activity() {
     private fun errorText(error: Throwable) = when (error) {
         is MacError -> error.message ?: "Mac request failed"
         is javax.net.ssl.SSLException -> "Mac identity could not be verified. Scan the Mac’s QR code again."
-        is java.io.IOException -> "Mac offline · check the connection and the Mac companion."
+        is java.io.IOException -> "Mac unavailable · check the local network and VPN local access."
         else -> error.message ?: "Mac request failed"
     }
     private fun render(data: JSONObject) {

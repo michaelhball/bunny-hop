@@ -12,11 +12,41 @@ from mac import companion, conversations
 from mac.bunny_hop import Deck
 
 
+class LocalPeerServer(companion.LANServer):
+    def verify_request(self, request, address):
+        return address[0] == "127.0.0.1"
+
+
 class WirelessPairingTest(unittest.TestCase):
-    def test_usb_pairing_without_a_network_route(self):
-        with patch.object(companion.socket, "socket") as socket:
-            socket.return_value.__enter__.return_value.connect.side_effect = OSError("No route")
-            self.assertEqual(companion.address(), "127.0.0.1")
+    def test_advertises_active_physical_networks_with_vpn_present(self):
+        snapshot = """utun4: flags=8051<UP,POINTOPOINT,RUNNING,MULTICAST>
+    inet 10.77.0.1 --> 10.77.0.1 netmask 0xffffffff
+lo0: flags=8049<UP,LOOPBACK,RUNNING,MULTICAST>
+    inet 127.0.0.1 netmask 0xff000000
+en0: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST>
+    inet 192.168.10.3 netmask 0xffffff00 broadcast 192.168.10.255
+en5: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST>
+    inet 10.5.0.8 netmask 0xffffff00 broadcast 10.5.0.255
+en6: flags=8823<UP,BROADCAST,SIMPLEX,MULTICAST>
+    inet 10.6.0.8 netmask 0xffffff00 broadcast 10.6.0.255
+en7: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST>
+    inet 10.7.0.8 netmask 0xffffff00 broadcast 10.7.0.255
+    status: inactive"""
+        self.assertEqual(companion.lan_addresses(snapshot), {"192.168.10.3": "en0", "10.5.0.8": "en5"})
+
+    def test_no_physical_network_cannot_issue_invite(self):
+        devices = companion.Devices(Path("unused-test-devices"))
+        with patch.object(companion.subprocess, "run") as proc:
+            proc.return_value.stdout = "lo0: flags=8049<UP,LOOPBACK,RUNNING>\n    inet 127.0.0.1 netmask 0xff000000"
+            with self.assertRaisesRegex(ValueError, "Wi-Fi or Ethernet"):
+                companion.pairing_networks(devices, "example")
+            self.assertFalse(devices.invite)
+
+    def test_production_listener_refuses_loopback_forwarding(self):
+        with companion.LANServer(("127.0.0.1", 0), None, None, None) as server:
+            self.assertFalse(server.verify_request(None, ("127.0.0.1", 1234)))
+            self.assertFalse(server.verify_request(None, ("127.0.0.2", 1234)))
+            self.assertTrue(server.verify_request(None, ("192.168.1.30", 1234)))
 
     def test_tls12_compatibility_offers_forward_secret_aead_only(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -31,7 +61,7 @@ class WirelessPairingTest(unittest.TestCase):
             ctx, pin = companion.identity(path)
             devices = companion.Devices(path / "phones")
             deck = Deck(None, "Terminal", None)
-            with companion.LANServer(("127.0.0.1", 0), ctx, devices, deck) as server:
+            with LocalPeerServer(("127.0.0.1", 0), ctx, devices, deck) as server:
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
                 def send(method, route, auth):

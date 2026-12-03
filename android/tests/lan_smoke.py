@@ -1,4 +1,4 @@
-"""Verify the shipped Android USB path against the companion on a disposable emulator."""
+"""Exercise certificate-pinned local-network pairing on the Linux CI emulator."""
 import shlex
 import tempfile
 import threading
@@ -16,13 +16,17 @@ class PairingHandler(companion.LANHandler):
             self.server.negotiated = self.connection.version(), self.connection.cipher()[0]
         super().do_POST()
 
+class EmulatorLANServer(companion.LANServer):
+    def verify_request(self, request, address):
+        # The Android emulator routes 10.0.2.2 to the host's loopback interface.
+        return address[0] == "127.0.0.1"
+
 
 def present_invite(port, fingerprint, invite):
-    # This address cannot route to the test Mac. USB must use the forwarded port.
-    query = urlencode(dict(host="192.0.2.1", port=port, fp=fingerprint, invite=invite))
+    query = urlencode(dict(host="10.0.2.2", port=port, fp=fingerprint, invite=invite))
     link = shlex.quote("bunnyhop://pair?" + query)
     adb("shell", "am start -a android.intent.action.VIEW -n dev.bunnyhop/.DeckActivity -d " + link)
-    tap("USB")
+    tap("Pair")
 
 
 def run():
@@ -33,13 +37,11 @@ def run():
         devices = companion.Devices(directory / "phones")
         deck = Mock()
         deck.state.return_value = {"notice": "", "windows": []}
-        with companion.LANServer(("127.0.0.1", 0), context, devices, deck) as server:
+        with EmulatorLANServer(("127.0.0.1", 0), context, devices, deck) as server:
             server.RequestHandlerClass = PairingHandler
             port = server.server_port
-            endpoint = "tcp:" + str(port)
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
-            adb("reverse", "--no-rebind", endpoint, endpoint)
             try:
                 invite = devices.issue()
                 wrong_pin = ("1" if fingerprint[0] == "0" else "0") + fingerprint[1:]
@@ -55,19 +57,16 @@ def run():
                 assert version == "TLSv1.3", version
                 tap("Setup")
                 tap("Connection details")
-                wait_for_text("USB\n" + cipher)
+                wait_for_text("Local network\n" + cipher)
                 tap("OK")
 
                 adb("shell", "am", "force-stop", "dev.bunnyhop")
-                adb("reverse", "--remove", endpoint)
                 adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
-                wait_for_text("Mac offline · check the connection and the Mac companion.")
-                adb("reverse", "--no-rebind", endpoint, endpoint)
                 wait_for_text("Connected to Mac")
-                print(f"USB paired with {version} / {cipher}, rejected a different certificate, and reconnected.")
+                devices.revoke()
+                wait_for_text("Check the pairing code shown on the Mac.")
+                print(f"LAN paired with {version} / {cipher}, verified the pin, reconnected, and honored revocation.")
             finally:
-                if endpoint in adb("reverse", "--list").split():
-                    adb("reverse", "--remove", endpoint)
                 server.shutdown()
                 thread.join()
 

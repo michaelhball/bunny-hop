@@ -1,4 +1,5 @@
 """Exercise the actual QR scanner entry point on a disposable Android emulator."""
+import os
 import re
 import subprocess
 import sys
@@ -7,7 +8,10 @@ from xml.etree import ElementTree
 
 
 def adb(*args):
-    return subprocess.check_output(["adb", *args], text=True, timeout=30).strip()
+    serial = os.environ.get("ANDROID_SERIAL", "")
+    if sys.platform != "linux" or not re.fullmatch(r"emulator-\d+", serial):
+        raise SystemExit("Run Android UI tests on Linux with ANDROID_SERIAL set to a disposable emulator.")
+    return subprocess.check_output(["adb", "-s", serial, *args], text=True, timeout=30).strip()
 
 
 def wait_for_text(label):
