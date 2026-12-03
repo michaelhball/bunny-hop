@@ -15,6 +15,14 @@ from mac import companion
 
 
 class PairingHandler(companion.LANHandler):
+    def reply(self, status, value):
+        super().reply(status, value)
+        if self.path == "/state" and status == 200:
+            # The HTTP server creates one handler per accepted TLS socket.
+            if getattr(self, "served_state", False):
+                self.server.reused_state_socket.set()
+            self.served_state = True
+
     def do_GET(self):
         if self.path == "/state" and getattr(self.server, "unavailable", False):
             return self.reply(503, {"error": "Test Mac unavailable"})
@@ -128,6 +136,7 @@ def run():
         deck.mac_apps.call.return_value = {"png": ""}
         with EmulatorLANServer(("127.0.0.1", 0), context, devices, deck) as server:
             server.RequestHandlerClass = PairingHandler
+            server.reused_state_socket = threading.Event()
             port = server.server_port
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
@@ -142,6 +151,7 @@ def run():
                 present_invite(port, fingerprint, invite)
                 wait_for_text("Connected to Mac")
                 assert len(devices.hashes) == 1
+                assert server.reused_state_socket.wait(12), "Authenticated polls opened separate TLS connections"
                 version, cipher = server.negotiated
                 assert version == "TLSv1.3", version
                 tap("Setup")

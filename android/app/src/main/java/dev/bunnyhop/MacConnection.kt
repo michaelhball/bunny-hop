@@ -18,6 +18,7 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.X509TrustManager
@@ -55,6 +56,10 @@ class MacConnection private constructor(private val url: String, private val tok
                                         private val resolver: ContentResolver) {
     val host = URL(url).host
     val port = URL(url).port
+    // Android's HTTPS pool keys connections on the verifier and socket factory.
+    private val hostnameVerifier = host.let { expectedHost ->
+        HostnameVerifier { requestHost, _ -> requestHost == expectedHost }
+    }
     fun atAddress(address: String): MacConnection {
         require(Pairing.isLanHost(address)) { "Enter the IPv4 address shown in bunny hop Settings on your Mac." }
         return MacConnection("https://$address:$port", token, fingerprint, resolver)
@@ -91,7 +96,7 @@ class MacConnection private constructor(private val url: String, private val tok
         try {
             conn.sslSocketFactory = sockets
             // TLS authenticates the exact leaf certificate from the locally scanned QR.
-            conn.setHostnameVerifier { host, _ -> host == conn.url.host }
+            conn.hostnameVerifier = hostnameVerifier
             conn.connectTimeout = 3000
             conn.readTimeout = if (!post && path.startsWith("/apps/")) 50000 else 8000
             conn.instanceFollowRedirects = false
