@@ -11,6 +11,11 @@ from pathlib import Path
 from threading import Lock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+if __package__:
+    from .iterm_focus import ItermFocus
+else:
+    from iterm_focus import ItermFocus
+
 PORT = 47831
 TARGET = re.compile(r"\$\d+:@\d+")
 ITERM_SCRIPT = str(Path(__file__).with_name("iterm.js"))
@@ -37,6 +42,7 @@ class Deck:
         self.browser = browser
         self.action_lock = Lock()
         self.tabs = None
+        self.focus = ItermFocus(ITERM_SCRIPT)
 
     def clients(self):
         rows = run("tmux", "list-clients", "-F", CLIENT_FORMAT).splitlines()
@@ -57,7 +63,7 @@ class Deck:
             return next(iter(clients))
         if not clients:
             raise ValueError("Attach a tmux client on the Mac.")
-        raise ValueError("Select the terminal with --client TTY on the Mac.")
+        raise ValueError("Choose the tmux tab in Setup, or start the bridge with --client TTY.")
 
     def discover_tabs(self):
         rows = json.loads(run("osascript", "-l", "JavaScript", ITERM_SCRIPT))
@@ -84,8 +90,7 @@ class Deck:
         if not SESSION_ID.fullmatch(source):
             raise ValueError("Invalid iTerm session")
         tab = (self.tabs or {}).get(source)
-        hint = [str(tab["windowId"]), str(tab["tabIndex"])] if tab else []
-        return run("osascript", "-l", "JavaScript", ITERM_SCRIPT, source, *hint)
+        return self.focus.select(source, tab or {})
 
     def state(self, source=None):
         windows = []
@@ -141,16 +146,16 @@ class Deck:
             target = path[8:]
             if source:
                 tab = self.source_tab(source, clients)
-                client = tab["tty"]
+                client = self.focus_tab(source)
+                if client != tab["tty"]:
+                    raise ValueError("The chosen terminal changed. Open Setup.")
                 active = clients[client][0]
                 if not active or active.split(":")[0] != target.split(":")[0]:
                     raise ValueError("The tmux session changed. Refresh and try again.")
             else:
                 client = self.choose_client(clients)
             run("tmux", "switch-client", "-c", client, "-t", target)
-            if source:
-                run("open", "-b", "com.googlecode.iterm2", "iterm2:reveal?sessionid=" + tab["revealId"])
-            else:
+            if not source:
                 self.activate("terminal")
         else:
             raise ValueError("Unknown action")
@@ -223,3 +228,5 @@ if __name__ == "__main__":
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            server.deck.focus.close()

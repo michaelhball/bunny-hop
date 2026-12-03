@@ -4,6 +4,10 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
@@ -79,11 +83,15 @@ public class DeckActivity extends Activity {
         shortcuts = column();
 
         LinearLayout navigation = new LinearLayout(this);
-        root.addView(navigation);
+        LinearLayout.LayoutParams navLayout = new LinearLayout.LayoutParams(-1, -2);
+        navLayout.setMargins(0, dp(4), 0, dp(10));
+        root.addView(navigation, navLayout);
         tmuxPage = button("tmux windows", CARD);
         tabsPage = button("Pinned tabs", CARD);
         for (Button tab : new Button[]{tmuxPage, tabsPage}) {
-            navigation.addView(tab, new LinearLayout.LayoutParams(0, -2, 1));
+            LinearLayout.LayoutParams entry = new LinearLayout.LayoutParams(0, dp(48), 1);
+            entry.setMargins(tab == tabsPage ? dp(3) : 0, 0, tab == tmuxPage ? dp(3) : 0, 0);
+            navigation.addView(tab, entry);
         }
         pages = new HopPages();
         root.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
@@ -146,6 +154,8 @@ public class DeckActivity extends Activity {
         pages.setDisplayedChild(page);
         tmuxPage.setTextColor(page == 0 ? PINK : Color.WHITE);
         tabsPage.setTextColor(page == 1 ? PINK : Color.WHITE);
+        tmuxPage.setSelected(page == 0);
+        tabsPage.setSelected(page == 1);
     }
 
     private class HopPages extends ViewFlipper {
@@ -226,9 +236,13 @@ public class DeckActivity extends Activity {
         for (int i = 0; i < pins.length(); i++) {
             JSONObject tab = pins.optJSONObject(i);
             Button key = button(tabLabel(tab), CARD);
+            key.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            key.setMinHeight(dp(60));
             key.setOnClickListener(v -> request("/tab/" + tab.optString("id")));
             key.setEnabled(connected);
-            pinned.addView(key);
+            LinearLayout.LayoutParams entry = new LinearLayout.LayoutParams(-1, -2);
+            entry.bottomMargin = dp(6);
+            pinned.addView(key, entry);
         }
     }
 
@@ -414,6 +428,7 @@ public class DeckActivity extends Activity {
                 if (item != null) windows.removeViewAt(i);
                 item = button("", CARD);
                 item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                item.setMinHeight(dp(66));
                 item.setTag(target);
                 item.setOnClickListener(v -> request("/window/" + target));
                 LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(-1, -2);
@@ -422,7 +437,15 @@ public class DeckActivity extends Activity {
             }
             boolean active = window.optBoolean("active");
             String title = (active ? "●  " : "") + window.optString("name") + "\n" + window.optString("detail");
-            if (!title.contentEquals(item.getText())) item.setText(title);
+            if (!title.contentEquals(item.getText())) {
+                SpannableString styled = new SpannableString(title);
+                int split = title.indexOf('\n');
+                styled.setSpan(new StyleSpan(Typeface.BOLD), 0, split, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                styled.setSpan(new RelativeSizeSpan(1.22f), 0, split, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                styled.setSpan(new RelativeSizeSpan(.9f), split + 1, title.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                item.setText(styled);
+            }
+            item.setSelected(active);
             item.setTextColor(active ? PINK : Color.WHITE);
         }
         int extra = windows.getChildCount() - list.length();
