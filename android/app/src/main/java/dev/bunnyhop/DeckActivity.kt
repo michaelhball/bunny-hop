@@ -41,7 +41,7 @@ class DeckActivity : Activity() {
     private val prefs by lazy { getPreferences(MODE_PRIVATE) }
     private val deck by lazy { DeckPages(prefs) }
     private var mac: MacConnection? = null
-    private var source = ""
+    private val source get() = deck.source(page)
     private var page = 0
     private var visible = false
     private var connected = false
@@ -57,7 +57,7 @@ class DeckActivity : Activity() {
     private var needsClient = false
     private lateinit var clientPrompt: LinearLayout
     private lateinit var clientMessage: TextView
-    private data class Command(val route: String, val name: String?, val finished: ((String?) -> Unit)?)
+    private data class Command(val route: String, val source: TmuxSource, val name: String?, val finished: ((String?) -> Unit)?)
     private val pending = ArrayDeque<Command>()
     private val icons by lazy { AppIcons(java.io.File(cacheDir, "app-icons")) }
     private val reader = Executors.newSingleThreadExecutor()
@@ -74,8 +74,9 @@ class DeckActivity : Activity() {
     private lateinit var nav: LinearLayout
     private lateinit var navScroll: HorizontalScrollView
     private lateinit var surface: PageSurface
-    private lateinit var windows: LinearLayout
-    private lateinit var pins: LinearLayout
+    private lateinit var grid: LinearLayout
+    private var pinTiles: List<Tile> = emptyList()
+    private var pinState: Map<String, JSONObject> = emptyMap()
     private val windowTiles = mutableMapOf<String, WindowTile>()
     private val pinnedWindows = mutableMapOf<String, TmuxTile>()
     private lateinit var dictate: Button
@@ -100,7 +101,6 @@ class DeckActivity : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         mac = MacConnection.restore(prefs, contentResolver)
-        source = prefs.getString("tmuxSource", "").orEmpty()
         val root = column().apply {
             setBackgroundColor(paper); setPadding(dp(18), dp(12), dp(18), dp(12))
         }
@@ -122,10 +122,13 @@ class DeckActivity : Activity() {
         brand.addView(indicator, params(dp(10), dp(10)).apply { marginStart = dp(8) })
         header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
         addButton = button("+") { addMenu() }.apply {
-            textSize = 25f; contentDescription = "Add a button"; tooltipText = contentDescription
+            textSize = 30f; contentDescription = "Add a button"; tooltipText = contentDescription
+            minimumHeight = dp(76); setTextColor(pink)
+            background = RippleDrawable(ColorStateList.valueOf(0x33ffffff), background(paper).apply {
+                setStroke(dp(1), muted, dp(5).toFloat(), dp(4).toFloat())
+            }, null)
             setPadding(0, 0, 0, 0)
         }
-        header.addView(addButton, params(dp(48), dp(48)).apply { marginEnd = dp(6) })
         setup = button(if (mac == null) "Pair Mac" else "Setup") { if (mac == null) pairingMenu() else openSetup() }
         header.addView(setup); root.addView(header)
         statusRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
@@ -146,12 +149,11 @@ class DeckActivity : Activity() {
             topMargin = dp(12); bottomMargin = dp(8)
         })
         val content = column()
-        pins = column(); content.addView(pins)
-        windows = column(); content.addView(windows)
+        grid = column(); content.addView(grid)
         clientPrompt = column().apply { gravity = Gravity.CENTER_HORIZONTAL; visibility = View.GONE }
         clientMessage = label("", 14, muted)
         clientPrompt.addView(clientMessage)
-        clientPrompt.addView(button("Choose tmux client") { chooseTmuxClient() }, params(-2, dp(48)).apply { topMargin = dp(8) })
+        clientPrompt.addView(button("Choose tmux session") { choosePageSource(page) }, params(-2, dp(48)).apply { topMargin = dp(8) })
         content.addView(clientPrompt, params().apply { topMargin = dp(8) })
         surface.addView(ScrollView(this).apply { addView(content); isFillViewport = true })
         surface.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
@@ -159,7 +161,7 @@ class DeckActivity : Activity() {
             val next = if (right - left >= minWidth) 2 else 1
             if (next != columns) {
                 columns = next
-                renderPins()
+                layoutPageTiles()
             }
         }
         dictate = button("Dictate", pink) { action("/mic") }
@@ -175,14 +177,16 @@ class DeckActivity : Activity() {
             val live = choice == 1
             input("Name this page", if (live) "tmux" else "") {
                 deck.add(it, live); showPage(deck.count - 1)
+                if (live && connected) choosePageSource(page, acceptSole = true)
             }
         }
     }
-    private fun showPage(index: Int) {
+    private fun showPage(index: Int, reload: Boolean = false) {
+        val oldPage = page
         page = if (deck.count == 0) -1 else index.coerceIn(0, deck.count - 1)
         if (prefs.getInt("currentPage", -1) != page) prefs.edit().putInt("currentPage", page).apply()
-        addButton.visibility = if (page >= 0) View.VISIBLE else View.GONE
-        windows.visibility = if (deck.live(page)) View.VISIBLE else View.GONE
+        val refreshPage = oldPage != page || reload
+        if (refreshPage) resetPageState()
         updateClientPrompt()
         if (connected) notice(pageNotice())
         (surface.getChildAt(0) as ScrollView).scrollTo(0, 0)
@@ -199,6 +203,12 @@ class DeckActivity : Activity() {
         }
         nav.addView(newPage, params(if (page < 0) -2 else dp(48), dp(48)))
         renderPins()
+        if (refreshPage) schedule(0)
+    }
+
+    private fun resetPageState() {
+        revision++; previous = ""; tmuxNotice = ""; actionNotice = ""; needsClient = false
+        windowTiles.clear()
     }
     private inner class PageSurface : FrameLayout(this@DeckActivity) {
         private var startX = 0f
@@ -324,14 +334,13 @@ class DeckActivity : Activity() {
 
     private fun renderPins() {
         pinnedWindows.clear()
-        if (page < 0) { pins.removeAllViews(); return }
-        val tiles = deck.pins(page).objects().mapIndexed { index, entry ->
+        pinTiles = if (page < 0) emptyList() else deck.pins(page).objects().mapIndexed { index, entry ->
             val route = entry.string("route")
             val name = entry.string("label")
             val kind = entry.string("kind")
             val tile = (if (route.startsWith("/tmux/")) TmuxTile() else Tile()).apply {
                 contentDescription = "$name, $kind"
-                setOnClickListener { action(route) }
+                setOnClickListener { action(route, targetSource = pinSource(entry)) }
                 setOnLongClickListener { editPin(index); true }
                 isEnabled = connected
             }
@@ -358,36 +367,45 @@ class DeckActivity : Activity() {
             }
             tile
         }
-        layoutTiles(pins, tiles)
+        layoutPageTiles()
         updatePinnedActivity()
-        layoutLiveWindows()
     }
 
     private fun updatePinnedActivity() {
         for ((route, tile) in pinnedWindows) {
-            val live = windowTiles[route.substringAfterLast('/')]?.takeIf { it.pinRoute == route }
-            tile.showActivity(live?.activity)
+            tile.showActivity(ClaudeStatus.parse(pinState[route]?.string("claudeStatus").orEmpty()))
         }
     }
 
-    private fun layoutLiveWindows() {
-        if (!deck.live(page)) return
-        val pinned = deck.pins(page).objects().map { it.string("route") }.toSet()
-        layoutTiles(windows, windowTiles.values.filter { it.pinRoute !in pinned })
+    private fun layoutPageTiles() {
+        if (page < 0) { grid.removeAllViews(); return }
+        val tiles = buildList<View> {
+            addAll(pinTiles)
+            if (deck.live(page)) addAll(windowTiles.values.filter { it.pinRoute !in pinnedWindows })
+            add(addButton)
+        }
+        layoutTiles(grid, tiles)
     }
 
     private fun editPage(target: Int) {
         val toggle = if (deck.live(target)) "Hide live tmux windows" else "Show live tmux windows"
-        menu(deck.title(target), listOf("Rename page", toggle, "Delete page")) { choice ->
-            if (choice == 0) {
-                input("Rename page", deck.title(target)) { deck.rename(target, it); showPage(page) }
-            } else if (choice == 1) {
-                deck.setLive(target, !deck.live(target)); showPage(page)
-            } else {
-                AlertDialog.Builder(this).setTitle("Delete " + deck.title(target) + "?")
+        val choices = mutableListOf("Rename page")
+        if (deck.live(target)) choices.add("Choose tmux session")
+        choices.addAll(listOf(toggle, "Delete page"))
+        menu(deck.title(target), choices) { index ->
+            when (choices[index]) {
+                "Rename page" -> input("Rename page", deck.title(target)) { deck.rename(target, it); showPage(page) }
+                "Choose tmux session" -> choosePageSource(target)
+                toggle -> {
+                    val live = !deck.live(target)
+                    deck.setLive(target, live)
+                    if (page == target) showPage(page, reload = true)
+                    if (live && connected && deck.source(target) == TmuxSource()) choosePageSource(target, acceptSole = true)
+                }
+                else -> AlertDialog.Builder(this).setTitle("Delete " + deck.title(target) + "?")
                     .setMessage("This removes the page and its buttons.").setNegativeButton("Cancel", null)
                     .setPositiveButton("Delete") { _, _ ->
-                        deck.delete(target); showPage(if (page >= target) page - 1 else page)
+                        deck.delete(target); showPage(if (page >= target) page - 1 else page, reload = page == target)
                     }.show()
             }
         }
@@ -504,25 +522,42 @@ class DeckActivity : Activity() {
         field.selectAll()
     }
     private fun updateClientPrompt() {
-        clientPrompt.visibility = if (connected && needsClient && deck.live(page)) View.VISIBLE else View.GONE
+        val unboundOffline = !connected && source == TmuxSource()
+        clientPrompt.visibility = if (deck.live(page) && (needsClient || unboundOffline)) View.VISIBLE else View.GONE
+        if (unboundOffline) clientMessage.text = "Choose the tmux session for this page."
     }
-    private fun chooseTmuxClient() {
+    private fun choosePageSource(target: Int, acceptSole: Boolean = false) {
+        if (mac == null) { pairingMenu(); return }
+        chooseSource(deck.source(target), acceptSole, quietWhenEmpty = acceptSole) { selected ->
+            deck.setSource(target, selected)
+            if (page == target) showPage(page, reload = true)
+        }
+    }
+
+    private fun chooseSource(current: TmuxSource, acceptSole: Boolean, quietWhenEmpty: Boolean = false, choose: (TmuxSource) -> Unit) {
         load("/tabs") { result ->
             val tabs = result.getJSONArray("tabs").objects().filter { it.optBoolean("tmux") }
-            val ids = listOf("") + tabs.map { it.string("id") }
-            val labels = listOf("Automatic (single tmux client)") + tabs.map(::tmuxClientLabel)
-            AlertDialog.Builder(this).setTitle("Tab running tmux")
-                .setSingleChoiceItems(labels.toTypedArray(), ids.indexOf(source)) { dialog, index ->
-                    dialog.dismiss(); source = ids[index]
-                    prefs.edit().putString("tmuxSource", source).apply()
-                    generation++; discardPending(); controls(false); showPage(page); refreshState()
-                }.setNegativeButton("Cancel", null).show()
+            val sources = tabs.map { TmuxSource(it.string("id"), it.string("sessionKey")) }
+            when {
+                tabs.isEmpty() -> if (!quietWhenEmpty) message("No attached tmux sessions", "Attach a session in iTerm, then choose it here.")
+                tabs.size == 1 && acceptSole -> choose(sources.first())
+                else -> {
+                    val exact = sources.indexOfFirst { it.tabId == current.tabId &&
+                        (current.sessionKey.isEmpty() || it.sessionKey.isEmpty() || current.sessionKey == it.sessionKey) }
+                    val checked = if (exact >= 0) exact else sources.indices.singleOrNull {
+                        current.sessionKey.isNotEmpty() && sources[it].sessionKey == current.sessionKey
+                    } ?: -1
+                    AlertDialog.Builder(this).setTitle("Choose tmux session")
+                        .setSingleChoiceItems(tabs.map(::tmuxClientLabel).toTypedArray(), checked) { dialog, index ->
+                            dialog.dismiss(); choose(sources[index])
+                        }.setNegativeButton("Cancel", null).show()
+                }
+            }
         }
     }
     private fun openSetup() {
-        val choices = listOf("Choose tmux tab", "Pair Mac", "Connection details")
+        val choices = listOf("Pair Mac", "Connection details")
         menu("Setup", choices) { index -> when (choices[index]) {
-            "Choose tmux tab" -> chooseTmuxClient()
             "Connection details" -> mac?.let { connection ->
                 AlertDialog.Builder(this).setTitle("Connection details")
                     .setMessage("Mac address: ${connection.host}\n${connection.cipherSuite ?: "Waiting for a secure connection"}")
@@ -539,23 +574,36 @@ class DeckActivity : Activity() {
     private fun addMenu() {
         if (mac == null) { pairingMenu(); return }
         val target = page
-        val choices = mutableListOf("Mac app or window", "iTerm tab")
-        if (!deck.live(target)) choices.add("tmux window")
+        val choices = listOf("Mac app or window", "iTerm tab", "tmux window")
         menu("Add to " + deck.title(target), choices) { choice ->
-            if (choice == 0) chooseApp(target)
-            else if (choice == 2) load("/state", source) { data ->
-                val items = data.getJSONArray("windows").objects()
-                if (items.isEmpty()) message("tmux windows", data.string("notice").ifEmpty { "No tmux windows are available." })
-                else menu("Choose tmux window", items.map { it.string("name") + " · " + it.string("detail") }) { i ->
-                    val w = items[i]
-                    if (w.has("pinRoute")) add(target, w.string("name"), "tmux window", w.string("pinRoute"))
-                    else message("Update bunny hop on your Mac", "Individual tmux shortcuts need the 0.4 Mac companion.")
+            when (choice) {
+                0 -> chooseApp(target)
+                1 -> load("/tabs") { data ->
+                    val tabs = data.getJSONArray("tabs").objects()
+                    menu("Choose iTerm tab", tabs.map(::tabLabel)) { i ->
+                        add(target, tabs[i].string("name"), "iTerm tab", "/tab/" + tabs[i].string("id"))
+                    }
                 }
-            } else load("/tabs") { data ->
-                val tabs = data.getJSONArray("tabs").objects()
-                menu("Choose iTerm tab", tabs.map(::tabLabel)) { k ->
-                    add(target, tabs[k].string("name"), "iTerm tab", "/tab/" + tabs[k].string("id"))
+                2 -> chooseSource(deck.source(target), acceptSole = true) { selected ->
+                    chooseTmuxWindow(target, selected)
                 }
+            }
+        }
+    }
+
+    private fun chooseTmuxWindow(target: Int, selected: TmuxSource) {
+        load("/state", selected) { data ->
+            val windows = data.getJSONArray("windows").objects()
+            if (windows.isEmpty()) {
+                message("tmux windows", data.string("notice").ifEmpty { "No tmux windows are available." })
+                return@load
+            }
+            val labels = windows.map { it.string("name") + " · " + it.string("detail") }
+            menu("Choose tmux window", labels) { index ->
+                val window = windows[index]
+                val route = window.string("pinRoute")
+                if (route.isEmpty()) message("Update bunny hop on your Mac", "Update the Mac companion to pin individual tmux windows.")
+                else add(target, window.string("name"), "tmux window", route, selected.tabId)
             }
         }
     }
@@ -636,17 +684,22 @@ class DeckActivity : Activity() {
         return if (location.isBlank()) sessionName else "$sessionName · $location"
     }
 
-    private fun add(target: Int, name: String, kind: String, route: String) {
-        deck.addPin(target, pin(name, kind, route)); showPage(target)
+    private fun add(target: Int, name: String, kind: String, route: String, tmuxSource: String = "") {
+        deck.addPin(target, pin(name, kind, route, tmuxSource)); showPage(target)
     }
-    private fun renameWindow(route: String, name: String) {
+    private fun sessionKey(route: String): String = if (route.startsWith("/tmux/"))
+        route.removePrefix("/tmux/").substringBefore(':') else ""
+
+    private fun pinSource(entry: JSONObject) = TmuxSource(entry.string("tmuxSource"), sessionKey(entry.string("route")))
+
+    private fun renameWindow(route: String, name: String, targetSource: TmuxSource = source) {
         val connection = mac
-        val selected = source
+        val originalPage = page
         editor("Rename tmux window", name, "Window name") { value, finish ->
             when {
-                connection !== mac || selected != source -> finish("The tmux connection changed. Open the window again.")
+                connection !== mac || originalPage != page -> finish("The tmux connection changed. Open the window again.")
                 value.codePointCount(0, value.length) > 128 -> finish("Use 128 characters or fewer.")
-                else -> action("$route/rename", value, finish)
+                else -> action("$route/rename", value, finish, targetSource)
             }
         }
     }
@@ -656,18 +709,19 @@ class DeckActivity : Activity() {
         val route = entry.string("route")
         val tmux = route.startsWith("/tmux/")
         menu(entry.string("label"), listOf(if (tmux) "Rename tmux window" else "Rename", "Remove button")) { i ->
-            if (i == 0 && tmux) renameWindow(route, entry.string("label"))
+            if (i == 0 && tmux) renameWindow(route, entry.string("label"), pinSource(entry))
             else if (i == 0) input("Button name", entry.string("label")) {
                 entry.put("label", it); deck.save(); renderPins()
             } else { entries.remove(index); deck.save(); renderPins() }
         }
     }
-    private fun load(path: String, tmuxSource: String = "", ready: (JSONObject) -> Unit) {
+    private fun load(path: String, tmuxSource: TmuxSource = TmuxSource(), ready: (JSONObject) -> Unit) {
         val connection = mac ?: return
         val session = generation
         val progress = AlertDialog.Builder(this).setMessage("Loading from Mac…").setNegativeButton("Cancel", null).show()
         config.execute {
-            val result = runCatching { connection.request(path, source = tmuxSource) }
+            val result = runCatching { connection.request(path, source = tmuxSource.tabId,
+                tmuxSession = if (path == "/state") tmuxSource.sessionKey.ifEmpty { "auto" } else "") }
             ui.post {
                 if (isDestroyed || !progress.isShowing) return@post
                 progress.dismiss()
@@ -710,9 +764,10 @@ class DeckActivity : Activity() {
     }
     private fun useConnection(connection: MacConnection?, state: JSONObject? = null) {
         discovery.stop(); discoverAfter = 0
-        generation++; discardPending(); mac = connection; controls(false)
+        generation++; discardPending(); mac = connection
+        resetPageState(); pinState = emptyMap(); controls(false)
         setup.text = if (mac == null) "Pair Mac" else "Setup"
-        actionNotice = ""; notice(""); renderPins()
+        notice(""); renderPins()
         if (state == null) refreshState() else { render(state); schedule(1500) }
     }
 
@@ -731,7 +786,7 @@ class DeckActivity : Activity() {
             for (address in addresses) {
                 val result = runCatching {
                     val candidate = original.atAddress(address)
-                    val state = candidate.request("/state", source = selected)
+                    val state = candidate.request("/state", source = selected.tabId, tmuxSession = selected.sessionKey.ifEmpty { "auto" })
                     Triple(candidate, state, candidate.encryptedPairing())
                 }
                 val verified = result.getOrNull()
@@ -739,7 +794,7 @@ class DeckActivity : Activity() {
                     ui.post {
                         if (mac === original && generation == session && visible) {
                             prefs.edit().putString("pairedMac", verified.third).apply()
-                            useConnection(verified.first, verified.second)
+                            useConnection(verified.first, verified.second.takeIf { selected == source })
                             finished?.invoke(null)
                         } else finished?.invoke("The connection changed. Open Connection details again.")
                     }
@@ -768,25 +823,27 @@ class DeckActivity : Activity() {
     private fun discardPending() {
         while (pending.isNotEmpty()) pending.removeFirst().finished?.invoke("The request was interrupted. Try again.")
     }
-    private fun action(route: String, name: String? = null, finished: ((String?) -> Unit)? = null) {
+    private fun action(route: String, name: String? = null, finished: ((String?) -> Unit)? = null, targetSource: TmuxSource = source) {
         if (!visible || !connected) { finished?.invoke("Reconnect to your Mac and try again."); return }
-        pending.addLast(Command(route, name, finished)); revision++; ui.removeCallbacks(refresh); sendNext()
+        val scoped = if (route.startsWith("/tmux/")) targetSource.copy(sessionKey = sessionKey(route))
+            else if (route.startsWith("/window/")) targetSource else TmuxSource()
+        pending.addLast(Command(route, scoped, name, finished)); revision++; ui.removeCallbacks(refresh); sendNext()
     }
     private fun sendNext() {
         val connection = mac ?: return
         if (sending || pending.isEmpty()) return
         sending = true
-        val command = pending.removeFirst(); val session = generation; val selected = source
+        val command = pending.removeFirst(); val session = generation; val selected = command.source
         commands.execute {
             val result = runCatching {
                 val body = command.name?.let { JSONObject().put("name", it) }
-                val reply = connection.request(command.route, true, selected, body)
+                val reply = connection.request(command.route, true, selected.tabId, body, tmuxSession = selected.sessionKey)
                 if (command.name != null) {
                     // Older companions acknowledge the edit with {}. Read their
                     // list once so both versions confirm the real tmux name.
                     val actual = if (reply.has("name")) reply.string("name") else {
                         val route = command.route.removeSuffix("/rename")
-                        connection.request("/state", source = selected).getJSONArray("windows").objects()
+                        connection.request("/state", source = selected.tabId, tmuxSession = selected.sessionKey.ifEmpty { "auto" }).getJSONArray("windows").objects()
                             .firstOrNull { it.string("pinRoute") == route || "/window/" + it.string("target") == route }
                             ?.string("name")
                     }
@@ -798,6 +855,10 @@ class DeckActivity : Activity() {
                 val failure = result.exceptionOrNull()
                 if (visible && generation == session) {
                     if (failure != null && failure !is MacError) discardPending()
+                    if (failure == null && command.name != null && command.route.startsWith("/tmux/")) {
+                        val renamed = JSONObject().put("pinRoute", command.route.removeSuffix("/rename")).put("name", command.name)
+                        if (deck.updateWindowNames(listOf(renamed))) renderPins()
+                    }
                     actionNotice = if (command.finished == null) failure?.let(::errorText).orEmpty() else ""
                     notice(actionNotice)
                 }
@@ -816,7 +877,7 @@ class DeckActivity : Activity() {
         reading = true
         val session = generation; val version = revision; val selected = source
         reader.execute {
-            val result = runCatching { connection.request("/state", source = selected) }
+            val result = runCatching { connection.request("/state", source = selected.tabId, tmuxSession = selected.sessionKey.ifEmpty { "auto" }) }
             ui.post {
                 reading = false
                 if (!visible || sending) return@post
@@ -846,13 +907,23 @@ class DeckActivity : Activity() {
         if (!connected) { discovery.stop(); discoverAfter = 0 }
         tmuxNotice = data.string("notice")
         needsClient = data.optBoolean("needsTmuxClient") || tmuxNotice.startsWith("Multiple tmux clients are attached.")
-        if (needsClient) clientMessage.text = tmuxNotice.substringBefore(". ").trimEnd('.') + "."
-        notice(pageNotice())
         val list = data.getJSONArray("windows")
-        val snapshot = list.toString()
+        val pinWindows = data.optJSONArray("pinWindows")
+        val reportedKey = data.string("sessionKey")
+        val snapshot = list.toString() + (pinWindows?.toString() ?: "") + reportedKey
         if (previous != snapshot) {
             previous = snapshot
-            val entries = list.objects()
+            val reported = list.objects()
+            val activeKey = reportedKey.ifEmpty {
+                reported.firstOrNull { it.optBoolean("active") }?.let { sessionKey(it.string("pinRoute")) }.orEmpty()
+            }
+            if (deck.live(page) && source.sessionKey.isEmpty() && activeKey.isNotEmpty()) {
+                deck.setSource(page, source.copy(sessionKey = activeKey))
+            }
+            val wanted = source.sessionKey
+            val entries = if (wanted.isEmpty()) reported else reported.filter {
+                !it.has("pinRoute") || sessionKey(it.string("pinRoute")) == wanted
+            }
             val targets = entries.map { it.string("target") }
             val changed = windowTiles.keys.toList() != targets ||
                 entries.any { windowTiles[it.string("target")]?.pinRoute != it.string("pinRoute") }
@@ -862,10 +933,18 @@ class DeckActivity : Activity() {
             }
             if (changed) {
                 windowTiles.clear(); tiles.associateByTo(windowTiles) { it.target }
-                layoutLiveWindows()
+                if (deck.live(page)) layoutPageTiles()
             }
-            if (deck.updateWindowNames(entries)) renderPins() else updatePinnedActivity()
+            val metadata = pinWindows?.objects() ?: reported
+            pinState = metadata.associateBy { it.string("pinRoute") }
+            if (deck.updateWindowNames(metadata)) renderPins() else updatePinnedActivity()
         }
+        if (deck.live(page) && windowTiles.isEmpty()) {
+            needsClient = true
+            if (tmuxNotice.isEmpty()) tmuxNotice = "Choose an attached session for this page."
+        }
+        if (needsClient) clientMessage.text = tmuxNotice.ifEmpty { "Choose the tmux session for this page." }
+        notice(pageNotice())
         if (!connected) renderPins()
         controls(true)
     }
@@ -879,6 +958,7 @@ class DeckActivity : Activity() {
     private fun controls(enabled: Boolean) {
         if (!enabled && connected) {
             previous = ""
+            pinState = emptyMap()
             windowTiles.values.forEach { it.showActivity(null) }
             updatePinnedActivity()
         }
@@ -892,10 +972,7 @@ class DeckActivity : Activity() {
         }
         dictate.isEnabled = enabled; dictate.alpha = if (enabled) 1f else .45f
         windowTiles.values.forEach { it.isEnabled = enabled }
-        for (i in 0 until pins.childCount) {
-            val row = pins.getChildAt(i) as LinearLayout
-            for (j in 0 until row.childCount) row.getChildAt(j).isEnabled = enabled
-        }
+        pinTiles.forEach { it.isEnabled = enabled }
     }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("page", page) }
     override fun onResume() { super.onResume(); visible = true; discoverAfter = 0; refreshState() }

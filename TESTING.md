@@ -5,7 +5,7 @@ Start with the four checks under **First pass**. Allow about 10 minutes after se
 ## Set up disposable targets
 
 1. Use the current test build for each platform on the same local network. Record the Mac version from its menu and the Android version from **App info**. The versions can differ. Open the deck and look for the green connection dot.
-2. Remember which iTerm tab you normally use under **Setup → Choose tmux tab**. Run the following in a fresh iTerm tab outside tmux to create scratch windows `A` and `B`. Put that iTerm window on Desktop 2.
+2. Run the following in a fresh iTerm tab outside tmux to create scratch windows `A` and `B`. Put that iTerm window on Desktop 2.
 
    ```sh
    tmux new-session -d -s hop-qa -n A &&
@@ -14,7 +14,7 @@ Start with the four checks under **First pass**. Allow about 10 minutes after se
    ```
 
    In each scratch window, run `tmux display-message -p '#{session_name} / #{window_name} / #{window_id}'` once. Leave the output visible. The `@…` identifies that window even after a rename.
-3. On the phone, choose the scratch iTerm tab in **Setup → Choose tmux tab**. Use **+** beside the pages to add a **Live tmux windows** page named `QA Live` and a **Blank page** named `QA Pins`. On `QA Pins`, use the **+** in the top bar to pin `A` and `B` individually.
+3. Use **+** beside the page names to create a **Live tmux windows** page named `QA Live`. Choose `hop-qa` by its session name and iTerm location. A sole attached client is selected automatically. If you created the page offline, tap **Choose tmux session** on the page after connecting. Create a **Blank page** named `QA Pins`. Tap the last **+** tile in its grid, choose **tmux window**, then pin `A` from `hop-qa`. Repeat for `B`. The add tile should follow the pins after each addition.
 4. Open a scratch Brave window on each Desktop. Pin the Desktop 2 window on `QA Pins` while it has a distinctive title. Call the button `Brave QA`. Then show the same page in both windows, with an extra background tab only in the Desktop 2 window. That tab is your visible marker.
 
 ## First pass
@@ -26,22 +26,23 @@ Start with the four checks under **First pass**. Allow about 10 minutes after se
 
 ## Try the failures that are easy to miss
 
-- [ ] **Two attached clients with an identically named window.** In another fresh iTerm tab, run `tmux new-session -s hop-qa-other -n A`. Leave both clients attached. Choose **Automatic (single tmux client)** and look at `QA Live`. Tap **Choose tmux client** beneath the window list. Select the second tab explicitly and tap its `A`. The session named `hop-qa-other` should be visible. Try the original `A` pin while this other source is selected. Expect an error. Reselect the first source and check that the original pin works again.
+- [ ] **Two live pages with an identically named window.** In another fresh iTerm tab, run `tmux new-session -s hop-qa-other -n A`. Leave both clients attached. Create a live page named `QA Other` and choose `hop-qa-other`. Swipe between `QA Live` and `QA Other` and tap each page’s live `A`. Check the session and window ID on the Mac. Long-press a live page name and open **Choose tmux session**. Its own session should be checked. Cancel to continue.
+- [ ] **Mix sessions on one page.** On `QA Other`, tap the grid’s **+** tile and pin `B` from `hop-qa`. Tap this pin, then the live `A` beside it. They should hop to `hop-qa / B` and `hop-qa-other / A` respectively. Long-press the pin, rename `B` to `Build`, and check the new name on `QA Live` and `QA Pins`. Change it back before continuing.
 - [ ] **Move a pinned iTerm tab.** On `QA Pins`, use **+ → iTerm tab** to pin the scratch tab itself. Drag that tab to another iTerm window, leave a different tab at the old position, and tap the pin. Look for the same scratch terminal in its new window.
 - [ ] **Close a target while its rename box is open.** Create a third scratch tmux window named `Spare` and pin it. Open its rename box and type `Should stay a draft`. On the Mac, close only that scratch window and create a new one named `Spare`. Now tap **Save**. Expect an error with the draft still editable. The replacement should still be named `Spare`. Cancel, tap the old pin and check for an unavailable-window error.
 - [ ] **Lose Wi-Fi during an edit.** Start renaming `B`. Take only the phone offline before sending the edit and wait for it to lose the Mac connection. After ten seconds, the Mac menu should show the phone’s name and **Offline**. Tap **Save**. The editor should keep the draft. Restore the same Wi-Fi and check the Mac before pressing **Save** again. The old name should still be there. One explicit retry should apply the new name, with the original pairing intact.
-- [ ] **Watch Claude while working in a different window.** Select your usual iTerm tab with local Claude Code sessions and pin one of those windows on `QA Pins`. Compare a running turn, a visible permission or question prompt, and a session back at its prompt. Look for blue **Working**, amber **Needs input**, and green **Ready**. Switch focus and swipe between the two pages. Activity should follow Claude on both pages. The pink outline should follow tmux selection on the live page. A plain shell should have no Claude dot. Note any stale label, its duration, or colours that feel too similar. Reselect the scratch source afterwards.
+- [ ] **Watch Claude while working in a different window.** On `QA Pins` and `QA Live`, use the grid’s **+ → tmux window** to pin the same window from your usual Claude Code session. Compare a running turn, a visible permission or question prompt, and a session back at its prompt. Look for blue **Working**, amber **Needs input**, and green **Ready**. Switch focus and swipe between the two pages. Activity should follow Claude on both pins, including when `QA Live` is showing windows from `hop-qa`. The pink outline should follow tmux selection on the live page. A plain shell should have no Claude dot. Note any stale label, its duration, or colours that feel too similar.
 - [ ] **Quit a whole app and replace a window.** With the Mac app picker open, open Calculator on the Mac, tap **Refresh**, and pin the whole app. Quit it and tap its pin. Expect a phone error and Calculator to stay closed. Reopen it manually and retry. Separately, close the scratch Brave window and create one with the same title. Its old window pin should report closure. Pin the replacement and verify the new button.
 
 ## On your next normal workday
 
 - [ ] **Swipes, rotation and wake.** Swipe between the QA pages starting directly on a tile. The page should change once and the Mac should keep its focus. Open a rename box, type a draft and rotate the phone before saving. Check the draft, keyboard and Save button. Lock and unlock the phone, then try one hop. Record a lost draft separately from a lost saved name or page.
-- [ ] **Restart and update.** Note the selected page, page order and a few pin labels. Quit and reopen the Mac companion, then reopen the phone app. Repeat after the next in-place phone update. Pairing, saved pages and pins to the open scratch tmux windows should survive. Some individual Mac window pins use temporary Accessibility references. After a companion restart, you may need to pin those windows again.
+- [ ] **Restart and update.** Note the selected page, page order, each live page’s tmux session and a few pin labels. Quit and reopen the Mac companion, then reopen the phone app. Repeat after the next in-place phone update. Verify pairing, the two live sessions, and a mixed-session pin. Some individual Mac window pins use temporary Accessibility references. After a companion restart, you may need to pin those windows again.
 - [ ] **Switch chats inside an app.** If you use Codex or Claude chat pins, start in a different chat in the same open app, then tap the pin. Check a recognizable message in the target chat. Repeat from another Desktop. Opening the app is only the first part of the hop.
 - [ ] **Hop, then dictate.** With an empty scratch document open, tap its window pin and immediately tap **Dictate** once. Check that the document has focus and Superwhisper starts recording on the Mac. Tap **Dictate** once more and check that recording stops.
 - [ ] **Disconnect and pair again, last.** With both devices handy, choose **Disconnect…** in the Mac menu and cancel once. Verify a hop still works. Repeat and confirm. The phone should offer pairing and its old buttons should lose control of the Mac. Scan a fresh QR code, check your saved pages and tap a pin for an open scratch window.
 
-Restore your usual tmux source and page when finished. Long-press each QA page to delete it if desired, and close the scratch windows you created.
+Return to your usual page when finished. Long-press each QA page to delete it if desired, and close the scratch windows you created.
 
 ## When something breaks
 
