@@ -3,6 +3,7 @@ import json
 import threading
 import unittest
 from unittest.mock import patch
+from contextlib import closing
 
 from mac import bunny_hop as bridge
 
@@ -18,14 +19,10 @@ class BridgeTest(unittest.TestCase):
         self.addCleanup(self.server.shutdown)
 
     def send(self, method, route, token="test"):
-        with self.connection() as conn:
+        with closing(http.client.HTTPConnection(*self.server.server_address, timeout=3)) as conn:
             conn.request(method, route, headers={"Authorization": "Bearer " + token})
             resp = conn.getresponse()
             return resp.status, json.loads(resp.read())
-
-    def connection(self):
-        from contextlib import closing
-        return closing(http.client.HTTPConnection(*self.server.server_address, timeout=3))
 
     @patch.object(bridge, "run")
     def test_pairing_required_before_actions(self, run):
@@ -55,3 +52,22 @@ class BridgeTest(unittest.TestCase):
     def test_multiple_clients_require_a_selection(self):
         with self.assertRaisesRegex(ValueError, "client"):
             self.server.deck.choose_client({"/dev/tty1": "$1:@1", "/dev/tty2": "$2:@2"})
+
+    @patch.object(bridge, "run")
+    def test_selected_tab_filters_other_sessions(self, run):
+        deck = self.server.deck
+        deck.tabs = {"chosen": {"tty": "/dev/test", "client": "42/7"}}
+        run.return_value = ("client\t/dev/test\t$1:@1\t42/7\n"
+                            "window\t$1:@1\ts1\t0\tOne\tshell\n"
+                            "window\t$2:@2\ts2\t0\tTwo\tshell")
+        windows = deck.state("chosen")["windows"]
+        self.assertEqual([(w["name"], w["active"]) for w in windows], [("One", True)])
+
+    @patch.object(bridge, "run")
+    def test_reused_tty_cannot_switch_an_unrelated_client(self, run):
+        deck = self.server.deck
+        deck.tabs = {"old": {"tty": "/dev/test", "client": "42/7"}}
+        run.return_value = "/dev/test\t$1:@1\t57/9"
+        with self.assertRaisesRegex(ValueError, "Choose"):
+            deck.action("/window/$1:@1", "old")
+        self.assertEqual(run.call_count, 1)

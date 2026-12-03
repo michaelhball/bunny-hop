@@ -7,13 +7,16 @@ import os
 import re
 import secrets
 import subprocess
+from pathlib import Path
 from threading import Lock
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PORT = 47831
 TARGET = re.compile(r"\$\d+:@\d+")
+ITERM_SCRIPT = str(Path(__file__).with_name("iterm.js"))
+SESSION_ID = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 APPS = {"slack": "Slack"}
-CLIENT_FORMAT = "#{client_tty}\t#{session_id}:#{window_id}"
+CLIENT_FORMAT = "#{client_tty}\t#{session_id}:#{window_id}\t#{client_pid}/#{client_created}"
 WINDOW_FORMAT = "#{session_id}:#{window_id}\t#{session_name}\t#{window_index}\t#{window_name}\t#{pane_current_command}"
 
 
@@ -33,10 +36,19 @@ class Deck:
         self.terminal = terminal
         self.browser = browser
         self.action_lock = Lock()
+        self.tabs = None
 
     def clients(self):
         rows = run("tmux", "list-clients", "-F", CLIENT_FORMAT).splitlines()
-        return dict(row.split("\t", 1) for row in rows if "\t" in row)
+        return self.parse_clients(rows)
+
+    @staticmethod
+    def parse_clients(rows):
+        clients = {}
+        for row in rows:
+            tty, target, identity = row.split("\t")
+            clients[tty] = (target, identity)
+        return clients
 
     def choose_client(self, clients):
         if self.client in clients:
@@ -47,19 +59,45 @@ class Deck:
             raise ValueError("Attach a tmux client on the Mac.")
         raise ValueError("Select the terminal with --client TTY on the Mac.")
 
-    def state(self):
+    def discover_tabs(self):
+        rows = json.loads(run("osascript", "-l", "JavaScript", ITERM_SCRIPT))
+        try:
+            clients = self.clients()
+        except ValueError:
+            clients = {}
+        for tab in rows:
+            client = clients.get(tab["tty"])
+            tab["client"] = client[1] if client else None
+        self.tabs = {tab["id"]: tab for tab in rows}
+        return {"tabs": [{"id": tab["id"], "name": tab["name"], "location": tab["location"],
+                          "tmux": tab["client"] is not None} for tab in rows]}
+
+    def source_tab(self, source, clients):
+        if self.tabs is None:
+            self.discover_tabs()
+        tab = self.tabs.get(source)
+        if not tab or not tab["client"] or clients.get(tab["tty"], (None, None))[1] != tab["client"]:
+            raise ValueError("Choose the tmux tab again in Setup.")
+        return tab
+
+    def focus_tab(self, source):
+        if not SESSION_ID.fullmatch(source):
+            raise ValueError("Invalid iTerm session")
+        tab = (self.tabs or {}).get(source)
+        hint = [str(tab["windowId"]), str(tab["tabIndex"])] if tab else []
+        return run("osascript", "-l", "JavaScript", ITERM_SCRIPT, source, *hint)
+
+    def state(self, source=None):
         windows = []
         notice = ""
         try:
             # tmux executes both queries with a single connection to its server.
             rows = run("tmux", "list-clients", "-F", "client\t" + CLIENT_FORMAT, ";",
                        "list-windows", "-a", "-F", "window\t" + WINDOW_FORMAT).splitlines()
-            clients = {}
-            for row in rows:
-                if row.startswith("client\t"):
-                    _, tty, target = row.split("\t", 2)
-                    clients[tty] = target
-            client = self.choose_client(clients)
+            clients = self.parse_clients(row[7:] for row in rows if row.startswith("client\t"))
+            client = self.source_tab(source, clients)["tty"] if source else self.choose_client(clients)
+            active = clients[client][0]
+            session_prefix = active.split(":", 1)[0] + ":"
             for row in rows:
                 if not row.startswith("window\t"):
                     continue
@@ -68,8 +106,10 @@ class Deck:
                 if len(fields) != 5:
                     continue
                 target, session, window, name, command = fields
+                if source and not target.startswith(session_prefix):
+                    continue
                 windows.append(dict(target=target, name=name, detail=f"{session}  ·  window {window}  ·  {command}",
-                                  active=target == clients[client]))
+                                  active=target == active))
         except ValueError as exc:
             notice = str(exc)
         return {"windows": windows, "notice": notice}
@@ -89,15 +129,29 @@ class Deck:
             raise ValueError("Unknown application")
         run("open", "-a", name)
 
-    def action(self, path):
+    def action(self, path, source=None):
         if path == "/mic":
             run("open", "-g", "superwhisper://record")
+        elif path.startswith("/tab/"):
+            self.focus_tab(path[5:])
         elif path.startswith("/app/"):
             self.activate(path[5:])
         elif path.startswith("/window/") and TARGET.fullmatch(path[8:]):
-            client = self.choose_client(self.clients())
-            run("tmux", "switch-client", "-c", client, "-t", path[8:])
-            self.activate("terminal")
+            clients = self.clients()
+            target = path[8:]
+            if source:
+                tab = self.source_tab(source, clients)
+                client = tab["tty"]
+                active = clients[client][0]
+                if not active or active.split(":")[0] != target.split(":")[0]:
+                    raise ValueError("The tmux session changed. Refresh and try again.")
+            else:
+                client = self.choose_client(clients)
+            run("tmux", "switch-client", "-c", client, "-t", target)
+            if source:
+                run("open", "-b", "com.googlecode.iterm2", "iterm2:reveal?sessionid=" + tab["revealId"])
+            else:
+                self.activate("terminal")
         else:
             raise ValueError("Unknown action")
 
@@ -129,12 +183,17 @@ class Handler(BaseHTTPRequestHandler):
                                    self.server.authorization):
             return self.reply(401, {"error": "Check the pairing code shown on the Mac."})
         try:
+            source = self.headers.get("X-Bunny-Hop-Source")
+            if source and not SESSION_ID.fullmatch(source):
+                raise ValueError("Invalid tmux source")
             if post:
                 with self.server.deck.action_lock:
-                    self.server.deck.action(self.path)
+                    self.server.deck.action(self.path, source)
                 self.reply(200, {})
             elif self.path == "/state":
-                self.reply(200, self.server.deck.state())
+                self.reply(200, self.server.deck.state(source))
+            elif self.path == "/tabs":
+                self.reply(200, self.server.deck.discover_tabs())
             else:
                 self.reply(404, {"error": "Unknown route"})
         except ValueError as exc:

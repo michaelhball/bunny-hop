@@ -10,7 +10,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
 import android.widget.*;
+import android.view.WindowInsets;
 import org.json.*;
 import java.io.*;
 import java.net.*;
@@ -28,7 +31,11 @@ public class DeckActivity extends Activity {
     private final ExecutorService reader = Executors.newSingleThreadExecutor();
     private final Handler ui = new Handler(Looper.getMainLooper());
     private LinearLayout windows, shortcuts;
-    private Button mic;
+    private Button mic, setup, tmuxPage, tabsPage;
+    private LinearLayout pinned;
+    private ViewFlipper pages;
+    private boolean connected;
+    private String source;
     private TextView status;
     private String code, previous = "";
     private final ArrayDeque<String> pending = new ArrayDeque<>();
@@ -40,9 +47,19 @@ public class DeckActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         code = getPreferences(0).getString("code", "");
+        source = getPreferences(0).getString("tmuxSource", "");
         LinearLayout root = column();
         root.setBackgroundColor(PAPER);
         root.setPadding(dp(18), dp(12), dp(18), dp(12));
+        if (android.os.Build.VERSION.SDK_INT >= 35) {
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                view.setPadding(dp(18) + bars.left, dp(12) + bars.top,
+                                dp(18) + bars.right, dp(12) + bars.bottom);
+                return insets;
+            });
+        }
         setContentView(root);
 
         LinearLayout header = new LinearLayout(this);
@@ -51,20 +68,33 @@ public class DeckActivity extends Activity {
         TextView title = label(getString(R.string.app_name), 32);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        Button pair = button("Pair Mac", CARD);
-        pair.setOnClickListener(v -> pair());
-        header.addView(pair);
+        setup = button(code.isEmpty() ? "Pair Mac" : "Setup", CARD);
+        setup.setOnClickListener(v -> {
+            if (code.isEmpty()) pair();
+            else openSetup();
+        });
+        header.addView(setup);
         status = label("Pair with your Mac", 14);
         root.addView(status);
         shortcuts = column();
+
+        LinearLayout navigation = new LinearLayout(this);
+        root.addView(navigation);
+        tmuxPage = button("tmux windows", CARD);
+        tabsPage = button("Pinned tabs", CARD);
+        for (Button tab : new Button[]{tmuxPage, tabsPage}) {
+            navigation.addView(tab, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        pages = new HopPages();
+        root.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
+        windows = addPage();
+        pinned = addPage();
+        tmuxPage.setOnClickListener(v -> showPage(0));
+        tabsPage.setOnClickListener(v -> showPage(1));
+        showPage(state == null ? 0 : state.getInt("page"));
+        renderPins();
         root.addView(shortcuts);
-        appRow("Terminal", "Codex");
-        appRow("Slack", "Browser");
-        root.addView(label("tmux windows", 20));
-        ScrollView scroll = new ScrollView(this);
-        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        windows = column();
-        scroll.addView(windows);
+        appRow("Terminal", "Codex", "Slack", "Browser");
         mic = button("Toggle Mac microphone", PINK);
         mic.setTextColor(PAPER);
         mic.setOnClickListener(v -> request("/mic"));
@@ -77,6 +107,7 @@ public class DeckActivity extends Activity {
         shortcuts.addView(row);
         for (String app : apps) {
             Button key = button(app, CARD);
+            key.setPadding(dp(2), dp(4), dp(2), dp(4));
             key.setOnClickListener(v -> request("/app/" + app.toLowerCase(Locale.ROOT)));
             LinearLayout.LayoutParams layout = new LinearLayout.LayoutParams(0, dp(52), 1);
             layout.setMargins(dp(2), dp(3), dp(2), dp(3));
@@ -94,12 +125,157 @@ public class DeckActivity extends Activity {
             .setPositiveButton("Connect", (dialog, which) -> {
                 code = input.getText().toString().trim().toLowerCase(Locale.ROOT);
                 getPreferences(0).edit().putString("code", code).apply();
+                setup.setText(code.isEmpty() ? "Pair Mac" : "Setup");
                 generation++;
                 pending.clear();
                 enableControls(false);
                 ui.removeCallbacks(refresh);
                 refreshState();
             }).setNegativeButton("Cancel", null).show();
+    }
+
+    private LinearLayout addPage() {
+        ScrollView scroll = new ScrollView(this);
+        pages.addView(scroll);
+        LinearLayout page = column();
+        scroll.addView(page);
+        return page;
+    }
+
+    private void showPage(int page) {
+        pages.setDisplayedChild(page);
+        tmuxPage.setTextColor(page == 0 ? PINK : Color.WHITE);
+        tabsPage.setTextColor(page == 1 ? PINK : Color.WHITE);
+    }
+
+    private class HopPages extends ViewFlipper {
+        private float startX, startY;
+        HopPages() { super(DeckActivity.this); }
+        @Override public boolean onInterceptTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                startX = event.getX();
+                startY = event.getY();
+            }
+            float dx = Math.abs(event.getX() - startX);
+            return event.getActionMasked() == MotionEvent.ACTION_MOVE
+                && dx > dp(30) && dx > 1.5f * Math.abs(event.getY() - startY);
+        }
+        @Override public boolean performClick() {
+            super.performClick();
+            return true;
+        }
+        @Override public boolean onTouchEvent(MotionEvent event) {
+            if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                float dx = event.getX() - startX;
+                if (Math.abs(dx) > dp(45)) showPage(dx < 0 ? 1 : 0);
+                else performClick();
+            }
+            return true;
+        }
+    }
+
+    @Override public void onSaveInstanceState(Bundle state) {
+        super.onSaveInstanceState(state);
+        state.putInt("page", pages.getDisplayedChild());
+    }
+
+    private void openSetup() {
+        String[] choices = {"Choose tmux tab", "Edit pinned tabs", "Pair Mac"};
+        new AlertDialog.Builder(this).setTitle("Setup").setItems(choices, (dialog, index) -> {
+            if (index == 2) pair();
+            else loadTabs(index == 0);
+        }).show();
+    }
+
+    private void loadTabs(boolean chooseSource) {
+        String credential = code;
+        int session = generation;
+        status.setText("Finding iTerm tabs…");
+        reader.execute(() -> {
+            try {
+                JSONArray list = api("/tabs", false, credential, "").getJSONArray("tabs");
+                ui.post(() -> {
+                    if (visible && session == generation) showPicker(list, chooseSource);
+                });
+            } catch (Exception ex) {
+                ui.post(() -> {
+                    if (visible && session == generation)
+                        new AlertDialog.Builder(this).setTitle("Couldn’t load iTerm tabs")
+                            .setMessage(ex.getMessage()).setPositiveButton("OK", null).show();
+                });
+            }
+        });
+    }
+
+    private JSONArray savedPins() {
+        try {
+            return new JSONArray(getPreferences(0).getString("pins", "[]"));
+        } catch (JSONException ex) {
+            return new JSONArray();
+        }
+    }
+
+    private String tabLabel(JSONObject tab) {
+        return tab.optString("name") + " · " + tab.optString("location");
+    }
+
+    private void renderPins() {
+        pinned.removeAllViews();
+        JSONArray pins = savedPins();
+        if (pins.length() == 0) pinned.addView(label("Choose tabs in Setup to pin them here.", 16));
+        for (int i = 0; i < pins.length(); i++) {
+            JSONObject tab = pins.optJSONObject(i);
+            Button key = button(tabLabel(tab), CARD);
+            key.setOnClickListener(v -> request("/tab/" + tab.optString("id")));
+            key.setEnabled(connected);
+            pinned.addView(key);
+        }
+    }
+
+    private void showPicker(JSONArray list, boolean chooseSource) {
+        java.util.ArrayList<JSONObject> tabs = new java.util.ArrayList<>();
+        java.util.ArrayList<String> labels = new java.util.ArrayList<>();
+        if (chooseSource) labels.add("Automatic (single tmux client)");
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject tab = list.optJSONObject(i);
+            if (!chooseSource || tab.optBoolean("tmux")) {
+                tabs.add(tab);
+                labels.add(tabLabel(tab));
+            }
+        }
+        String[] names = labels.toArray(new String[0]);
+        AlertDialog.Builder picker = new AlertDialog.Builder(this)
+            .setNegativeButton("Cancel", null);
+        if (chooseSource) {
+            int selected = source.isEmpty() ? 0 : -1;
+            for (int i = 0; i < tabs.size(); i++)
+                if (source.equals(tabs.get(i).optString("id"))) selected = i + 1;
+            picker.setTitle("Tab running tmux").setSingleChoiceItems(names, selected, (dialog, i) -> {
+                source = i == 0 ? "" : tabs.get(i - 1).optString("id");
+                getPreferences(0).edit().putString("tmuxSource", source).apply();
+                generation++;
+                pending.clear();
+                enableControls(false);
+                dialog.dismiss();
+                showPage(0);
+                refreshState();
+            });
+        } else {
+            java.util.HashSet<String> ids = new java.util.HashSet<>();
+            JSONArray pins = savedPins();
+            for (int i = 0; i < pins.length(); i++) ids.add(pins.optJSONObject(i).optString("id"));
+            boolean[] checked = new boolean[tabs.size()];
+            for (int i = 0; i < tabs.size(); i++) checked[i] = ids.contains(tabs.get(i).optString("id"));
+            picker.setTitle("Pin iTerm tabs").setMultiChoiceItems(names, checked,
+                (dialog, i, enabled) -> checked[i] = enabled).setPositiveButton("Save", (dialog, which) -> {
+                    JSONArray saved = new JSONArray();
+                    for (int i = 0; i < tabs.size(); i++) if (checked[i]) saved.put(tabs.get(i));
+                    getPreferences(0).edit().putString("pins", saved.toString()).apply();
+                    renderPins();
+                    showPage(1);
+                });
+        }
+        picker.show();
     }
 
     private void request(String action) {
@@ -115,11 +291,12 @@ public class DeckActivity extends Activity {
         sending = true;
         String action = pending.removeFirst();
         String credential = code;
+        String selectedSource = source;
         int session = generation;
         commands.execute(() -> {
             Exception failure = null;
             try {
-                api(action, true, credential);
+                api(action, true, credential, selectedSource);
             } catch (Exception ex) {
                 failure = ex;
             }
@@ -147,12 +324,13 @@ public class DeckActivity extends Activity {
         reading = true;
         int session = generation;
         long atStart = revision;
+        String selectedSource = source;
         String credential = code;
         reader.execute(() -> {
             JSONObject data = null;
             Exception failure = null;
             try {
-                data = api("/state", false, credential);
+                data = api("/state", false, credential, selectedSource);
             } catch (Exception ex) {
                 failure = ex;
             }
@@ -182,13 +360,14 @@ public class DeckActivity extends Activity {
         ApiError(String message) { super(message); }
     }
 
-    private JSONObject api(String route, boolean post, String credential) throws Exception {
+    private JSONObject api(String route, boolean post, String credential, String selectedSource) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL("http://127.0.0.1:47831" + route).openConnection();
         try {
             conn.setConnectTimeout(2000);
             conn.setReadTimeout(6000);
             conn.setInstanceFollowRedirects(false);
             conn.setRequestProperty("Authorization", "Bearer " + credential);
+            if (!selectedSource.isEmpty()) conn.setRequestProperty("X-Bunny-Hop-Source", selectedSource);
             conn.setRequestMethod(post ? "POST" : "GET");
             if (post) {
                 conn.setDoOutput(true);
@@ -251,6 +430,8 @@ public class DeckActivity extends Activity {
     }
 
     private void enableControls(boolean enabled) {
+        connected = enabled;
+        for (int i = 0; i < pinned.getChildCount(); i++) pinned.getChildAt(i).setEnabled(enabled);
         mic.setEnabled(enabled);
         mic.setAlpha(enabled ? 1f : .45f);
         for (int i = 0; i < shortcuts.getChildCount(); i++) {

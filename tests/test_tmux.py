@@ -1,0 +1,61 @@
+"""Integration with an attached client on a private tmux socket."""
+import os
+import pty
+import subprocess
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from mac import bunny_hop as bridge
+
+
+class TmuxIntegrationTest(unittest.TestCase):
+    def test_select_rename_and_close_window(self):
+        with tempfile.TemporaryDirectory() as folder:
+            socket = str(Path(folder) / "tmux.sock")
+            cmd = ["tmux", "-S", socket, "-f", "/dev/null"]
+            env = dict(os.environ, TERM="xterm-256color")
+            env.pop("TMUX", None)
+
+            def tmux(*args):
+                return subprocess.check_output(cmd + list(args), env=env, text=True, timeout=5).strip()
+
+            first = tmux("new-session", "-dP", "-F", "#{session_id}:#{window_id}",
+                         "-s", "test", "-n", "First", "sleep 60")
+            master, slave = pty.openpty()
+            client = None
+            try:
+                second = tmux("new-window", "-dP", "-F", "#{session_id}:#{window_id}",
+                              "-t", "test:", "-n", "Second", "sleep 60")
+                client = subprocess.Popen(cmd + ["attach", "-t", "test"], env=env,
+                                          stdin=slave, stdout=slave, stderr=slave, start_new_session=True)
+                for _ in range(50):
+                    if tmux("list-clients"):
+                        break
+                    time.sleep(.05)
+                self.assertIsNone(client.poll())
+
+                original_run = bridge.run
+
+                def isolated_run(binary, *args):
+                    self.assertEqual(binary, "tmux")
+                    return original_run("tmux", "-S", socket, *args)
+
+                deck = bridge.Deck(None, "Terminal", None)
+                with patch.object(bridge, "run", isolated_run), patch.object(deck, "activate"):
+                    self.assertEqual([w["target"] for w in deck.state()["windows"]], [first, second])
+                    deck.action("/window/" + second)
+                    tmux("rename-window", "-t", second, "Renamed")
+                    self.assertEqual([w["name"] for w in deck.state()["windows"] if w["active"]], ["Renamed"])
+                    tmux("kill-window", "-t", second)
+                    with self.assertRaises(ValueError):
+                        deck.action("/window/" + second)
+                    self.assertEqual([w["target"] for w in deck.state()["windows"] if w["active"]], [first])
+            finally:
+                tmux("kill-server")
+                os.close(master)
+                os.close(slave)
+                if client:
+                    client.wait(timeout=5)
