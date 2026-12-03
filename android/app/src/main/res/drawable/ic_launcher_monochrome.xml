@@ -1,0 +1,15 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="192" android:viewportHeight="192">
+    <!-- Give design/icons/lift-off-template.svg the same placement as the colour mark. -->
+    <group android:pivotX="64" android:pivotY="64" android:scaleX="0.91" android:scaleY="0.91"
+        android:translateX="32" android:translateY="32">
+        <path android:name="ears" android:fillColor="#000000"
+            android:pathData="M68.129 50.091 C53.842 48.426 34.368 39.064 39.662 29.893 C44.957 20.725 62.802 32.908 71.388 44.449 Z M76.427 40.652 C67.700 29.217 60.907 8.705 71.180 6.143 C81.455 3.581 85.086 24.882 82.749 39.074 Z" />
+        <path android:name="tail" android:fillColor="#000000"
+            android:strokeColor="#000000" android:strokeWidth="1.8" android:strokeLineJoin="round"
+            android:pathData="M26.5,75a6,6 0,1 0,12,0a6,6 0,1 0,-12,0Z" />
+        <path android:name="body" android:fillColor="#000000"
+            android:strokeColor="#000000" android:strokeWidth="1.8" android:strokeLineJoin="round"
+            android:pathData="M32 89c-5-9 1-20 11-27 8-5 18-6 23-11 3-3 5-9 10-12 7-5 14-3 19 1l7 8c5 1 6 4 3 7-4 4-11 5-16 3l-5 7 15-6c4-2 8-1 8 2 0 2-3 5-6 7L78 80c-5 2-9 1-12-2-4 7-11 13-21 16l-12 15c-3 4-7 4-8 1-1-3 2-7 4-12Z" />
+    </group>
+</vector>

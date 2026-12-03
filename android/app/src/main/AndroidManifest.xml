@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <application android:allowBackup="false" android:dataExtractionRules="@xml/backup_rules"
-        android:icon="@drawable/bunny" android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher" android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:networkSecurityConfig="@xml/network_security">
         <activity android:name="com.journeyapps.barcodescanner.CaptureActivity" tools:node="remove" />
