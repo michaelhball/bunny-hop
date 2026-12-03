@@ -6,15 +6,19 @@ import org.json.JSONObject
 
 fun JSONObject.string(key: String): String = optString(key)
 fun JSONArray.objects() = (0 until length()).mapNotNull { optJSONObject(it) }
-fun pin(label: String, kind: String, route: String) = JSONObject()
-    .put("label", label).put("kind", kind).put("route", route)
+data class TmuxSource(val tabId: String = "", val sessionKey: String = "")
+fun pin(label: String, kind: String, route: String, tmuxSource: String = "") = JSONObject()
+    .put("label", label).put("kind", kind).put("route", route).apply {
+        if (tmuxSource.isNotEmpty()) put("tmuxSource", tmuxSource)
+    }
 
 class DeckPages(private val prefs: SharedPreferences) {
     private fun savedList(key: String) = JSONArray(prefs.getString(key, "[]"))
     private val pages: JSONArray
 
     init {
-        if (prefs.getInt("layoutVersion", 0) >= 2) {
+        val version = prefs.getInt("layoutVersion", 0)
+        if (version >= 2) {
             pages = savedList("deckPages")
         } else {
             pages = JSONArray()
@@ -32,6 +36,15 @@ class DeckPages(private val prefs: SharedPreferences) {
                     pages.put(page("Personal", false))
                 }
             }
+        }
+        if (version < 3) {
+            val oldSource = prefs.getString("tmuxSource", "").orEmpty()
+            if (oldSource.isNotEmpty()) for (entry in pages.objects()) {
+                if (entry.optBoolean("liveTmux")) entry.put("tmuxSource", oldSource)
+                for (shortcut in entry.getJSONArray("pins").objects()) {
+                    if (shortcut.string("route").startsWith("/tmux/")) shortcut.put("tmuxSource", oldSource)
+                }
+            }
             save()
         }
     }
@@ -43,7 +56,23 @@ class DeckPages(private val prefs: SharedPreferences) {
     fun title(index: Int): String = pages.getJSONObject(index).getString("title")
     fun pins(index: Int): JSONArray = pages.getJSONObject(index).getJSONArray("pins")
     fun live(index: Int): Boolean = pages.optJSONObject(index)?.optBoolean("liveTmux") == true
-    fun add(name: String, live: Boolean) { pages.put(page(name, live)); save() }
+    fun source(index: Int): TmuxSource {
+        val entry = pages.optJSONObject(index) ?: return TmuxSource()
+        return TmuxSource(entry.string("tmuxSource"), entry.string("tmuxSession"))
+    }
+    private fun JSONObject.writeSource(source: TmuxSource) {
+        put("tmuxSource", source.tabId.takeIf { it.isNotEmpty() })
+        put("tmuxSession", source.sessionKey.takeIf { it.isNotEmpty() })
+    }
+    fun setSource(index: Int, source: TmuxSource) {
+        if (this.source(index) == source) return
+        pages.getJSONObject(index).writeSource(source)
+        save()
+    }
+    fun add(name: String, live: Boolean, source: TmuxSource = TmuxSource()) {
+        pages.put(page(name, live).apply { writeSource(source) })
+        save()
+    }
     fun setLive(index: Int, live: Boolean) { pages.getJSONObject(index).put("liveTmux", live); save() }
     fun rename(index: Int, name: String) { pages.getJSONObject(index).put("title", name); save() }
     fun delete(index: Int) { require(index in 0 until count); pages.remove(index); save() }
@@ -53,7 +82,8 @@ class DeckPages(private val prefs: SharedPreferences) {
         }
     }
     fun updateWindowNames(windows: List<JSONObject>): Boolean {
-        val names = windows.filter { it.has("pinRoute") }.associate { it.string("pinRoute") to it.string("name") }
+        val names = windows.filter { it.has("pinRoute") && it.has("name") }
+            .associate { it.string("pinRoute") to it.string("name") }
         var changed = false
         for (page in 0 until count) for (entry in pins(page).objects()) {
             val name = names[entry.string("route")] ?: continue
@@ -63,7 +93,7 @@ class DeckPages(private val prefs: SharedPreferences) {
         return changed
     }
     fun save() {
-        prefs.edit().putInt("layoutVersion", 2).putString("deckPages", pages.toString())
-            .remove("pins").remove("tmuxPins").apply()
+        prefs.edit().putInt("layoutVersion", 3).putString("deckPages", pages.toString())
+            .remove("pins").remove("tmuxPins").remove("tmuxSource").apply()
     }
 }

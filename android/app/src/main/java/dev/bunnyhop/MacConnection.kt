@@ -91,7 +91,8 @@ class MacConnection private constructor(private val url: String, private val tok
         SSLContext.getInstance("TLS").apply { init(null, arrayOf(trust), null) }.socketFactory
     }
 
-    fun request(path: String, post: Boolean = false, source: String = "", body: JSONObject? = null): JSONObject {
+    fun request(path: String, post: Boolean = false, source: String = "", body: JSONObject? = null,
+                tmuxSession: String = ""): JSONObject {
         val conn = URL(url + path).openConnection() as HttpsURLConnection
         try {
             conn.sslSocketFactory = sockets
@@ -110,6 +111,7 @@ class MacConnection private constructor(private val url: String, private val tok
                     Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
             }
             if (source.isNotEmpty()) conn.setRequestProperty("X-Bunny-Hop-Source", source)
+            if (tmuxSession.isNotEmpty()) conn.setRequestProperty("X-Bunny-Hop-Session", tmuxSession)
             if (post) {
                 conn.requestMethod = "POST"
                 conn.doOutput = true
