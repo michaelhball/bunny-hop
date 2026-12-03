@@ -1,0 +1,63 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const path = require("node:path");
+
+function fixture(bundle) {
+    // Model the public AX and browser APIs at their boundary, including two
+    // windows with identical titles and a title change after discovery.
+    const windows = [1, 2].map(n => ({number: n, title: "Untitled", alive: true}));
+    const owner = {
+        bundleIdentifier: bundle, localizedName: "Demo", launchDate: {timeIntervalSince1970: 123},
+        processIdentifier: 42, activationPolicy: "0", isTerminated: false,
+        activateWithOptions: () => true
+    };
+    let focused = 0, serial = 0, trusted = true;
+    const array = entries => ({count: entries.length, objectAtIndex: i => entries[i]});
+    const $ = Object.assign(x => x, {
+        NSWorkspace: {sharedWorkspace: {runningApplications: array([owner]),
+            URLForApplicationWithBundleIdentifier: () => ({path: null})}},
+        AXIsProcessTrusted: () => trusted, AXUIElementCreateApplication: () => owner,
+        AXUIElementSetMessagingTimeout: () => 0, CFEqual: (a, b) => a === b,
+        AXUIElementCopyAttributeValue: (element, key, out) => {
+            if (element.alive === false) return -25202;
+            out[0] = ({AXWindows: array(windows.filter(w => w.alive)), AXRole: "AXWindow",
+                AXTitle: element.title, AXMinimized: false})[key];
+            return 0;
+        },
+        AXUIElementPerformAction: w => { focused = w.number; return 0; },
+        NSUUID: {get UUID() { return {UUIDString: String(++serial)}; }}
+    });
+    function browserWindow(w) {
+        return {id: () => w.number, name: () => w.title, exists: () => w.alive, minimized: () => false,
+                set index(value) { assert.equal(value, 1); focused = w.number; }};
+    }
+    const browser = {windows: () => windows.filter(w => w.alive).map(browserWindow), activate() {}};
+    browser.windows.byId = id => browserWindow(windows.find(w => w.number === id));
+    const env = vm.createContext({ObjC: {import() {}, unwrap: v => v}, $, Ref: () => ({}), Application: () => browser});
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../mac_apps.js"), "utf8"), env);
+    return {windows, call: (op, window) => env.handleRequest({op, window, app: bundle}),
+            focused: () => focused, denyAX: () => { trusted = false; }};
+}
+
+for (const bundle of ["org.example.notes", "com.brave.Browser"]) {
+    test(bundle + " selects by identity across duplicate titles, renames and closure", () => {
+        const f = fixture(bundle);
+        const initial = f.call("windows").items;
+        assert.notEqual(initial[0].id, initial[1].id);
+        f.windows[1].title = "Renamed";
+        const next = f.call("windows").items;
+        assert.equal(next[1].id, initial[1].id);
+        f.call("focus", initial[1].id);
+        assert.equal(f.focused(), 2);
+        f.windows[1].alive = false;
+        assert.throws(() => f.call("focus", initial[1].id));
+    });
+}
+test("whole-app activation works without Accessibility permission", () => {
+    const f = fixture("org.example.notes");
+    f.denyAX();
+    assert.throws(() => f.call("windows"), /Accessibility/);
+    f.call("focus");
+});

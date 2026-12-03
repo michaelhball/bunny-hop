@@ -16,6 +16,7 @@ jobs:
         with:
           persist-credentials: false
       - run: command -v tmux || brew install tmux
+      - run: node --test mac/tests/mac_apps.test.js
       - run: mac/build.sh
       - name: Run companion and transport tests with the bundled runtime
         run: '"mac/build/bunny hop.app/Contents/Resources/runtime/bin/python3" -m unittest discover -s mac/tests -v'

@@ -70,7 +70,7 @@ class MacConnection(private val url: String, private val token: String, fingerpr
                 conn.setHostnameVerifier { host, _ -> host == conn.url.host }
             }
             conn.connectTimeout = 3000
-            conn.readTimeout = 8000
+            conn.readTimeout = if (!post && path.startsWith("/apps/")) 50000 else 8000
             conn.instanceFollowRedirects = false
             conn.setRequestProperty("Authorization", (if (path == "/pair") "Pair " else "Bearer ") + token)
             if (source.isNotEmpty()) conn.setRequestProperty("X-Bunny-Hop-Source", source)

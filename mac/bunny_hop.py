@@ -161,7 +161,8 @@ class Deck:
         if listing and len(parts) != 3:
             raise ValueError("Invalid window list")
         return self.mac_apps.call({"op": "windows" if listing else "focus", "app": parts[2],
-                                   "window": parts[3] if len(parts) == 4 else None})
+                                   "window": parts[3] if len(parts) == 4 else None},
+                                  timeout=45 if listing else 4)
 
     def action(self, path, source=None):
         if path == "/mic":

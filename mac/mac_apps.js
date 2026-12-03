@@ -5,6 +5,11 @@ ObjC.import("ApplicationServices");
 
 const axWindows = new Map();
 const browsers = new Set(["com.brave.Browser", "com.google.Chrome", "com.microsoft.edgemac"]);
+const suggestions = new Map([
+    ["com.tinyspeck.slackmacgap", "Slack"], ["com.openai.codex", "Codex"],
+    ["com.anthropic.claudefordesktop", "Claude"], ["com.brave.Browser", "Brave Browser"],
+    ["com.google.Chrome", "Google Chrome"]
+]);
 const text = value => ObjC.unwrap(value) || "";
 
 function runningApps() {
@@ -98,9 +103,23 @@ function handleRequest(request) {
     const apps = runningApps();
     const live = new Set(apps.map(app => app.instance));
     for (const id of axWindows.keys()) if (!live.has(id)) axWindows.delete(id);
-    if (request.op === "apps") return {items: apps.map(({id, name}) => ({id, name}))};
+    if (request.op === "apps") {
+        const items = apps.map(({id, name}) => ({id, name: suggestions.get(id) || name, running: true}));
+        for (const [id, name] of suggestions) {
+            if (apps.some(app => app.bundle === id)) continue;
+            const url = $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier($(id));
+            if (text(url.path)) items.push({id, name, running: false});
+        }
+        return {items};
+    }
     const owner = apps.find(app => app.id === request.app);
-    if (!owner) throw Error("This app is no longer running.");
+    if (!owner) {
+        if (request.op === "focus" && !request.window && suggestions.has(request.app)) {
+            const url = $.NSWorkspace.sharedWorkspace.URLForApplicationWithBundleIdentifier($(request.app));
+            if (text(url.path) && $.NSWorkspace.sharedWorkspace.openURL(url)) return {};
+        }
+        throw Error("This app is no longer running.");
+    }
     if (request.op === "windows") return {items: windowList(owner)};
     if (request.op === "focus") {
         if (request.window) focusWindow(owner, request.window);

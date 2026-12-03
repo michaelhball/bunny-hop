@@ -244,9 +244,9 @@ class DeckActivity : Activity() {
             "com.brave.Browser", "com.google.Chrome")
         val apps = data.getJSONArray("items").objects().sortedWith(compareBy<JSONObject>(
             { suggested.indexOf(it.string("id")).let { i -> if (i < 0) Int.MAX_VALUE else i } }, { it.string("name").lowercase() }))
-        menu("Running Mac apps", apps.map { it.string("name") }) { k ->
+        menu("Mac apps", apps.map { it.string("name") + if (!it.optBoolean("running", true)) " · installed" else "" }) { k ->
             val app = apps[k]; val name = app.string("name"); val route = "/apps/" + app.string("id")
-            menu(name, listOf("Pin whole app", "Choose a window…")) { i ->
+            menu(name, if (app.optBoolean("running", true)) listOf("Pin whole app", "Choose a window…") else listOf("Pin whole app")) { i ->
                 if (i == 0) add(target, name, "Mac app", route)
                 else load(route) { result ->
                     val wins = result.getJSONArray("items").objects()

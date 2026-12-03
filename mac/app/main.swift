@@ -126,13 +126,19 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
     @objc func permissions() {
         let alert = NSAlert()
         alert.messageText = "Window permissions"
-        alert.informativeText = "Whole-app pins work immediately. Individual windows may need Accessibility access for bunny hop. iTerm and browser windows can also request Automation permission the first time you use them."
-        alert.addButton(withTitle: "Open Accessibility Settings")
+        let access = AXIsProcessTrusted() ? "Accessibility is enabled." : "Accessibility is currently off."
+        alert.informativeText = access + " Whole-app pins work immediately. Individual windows may need Accessibility access for bunny hop. iTerm and browser windows can also request Automation permission the first time you use them."
+        alert.addButton(withTitle: "Accessibility Settings")
+        alert.addButton(withTitle: "Automation Settings")
         alert.addButton(withTitle: "Done")
         NSApp.activate(ignoringOtherApps: true)
-        if alert.runModal() == .alertFirstButtonReturn {
+        let result = alert.runModal()
+        if result == .alertFirstButtonReturn {
             _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
             if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
+        } else if result == .alertSecondButtonReturn,
+                  let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
+            NSWorkspace.shared.open(url)
         }
     }
     @objc func forget() {

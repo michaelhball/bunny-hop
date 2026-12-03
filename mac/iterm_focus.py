@@ -41,13 +41,13 @@ class ScriptWorker:
             self.process.stdout.close()
             self.process = None
 
-    def call(self, request):
+    def call(self, request, timeout=4):
         with self.lock:
             try:
                 self.start()
                 self.process.stdin.write(json.dumps(request) + "\n")
                 self.process.stdin.flush()
-                if not select.select([self.process.stdout], [], [], 4)[0]:
+                if not select.select([self.process.stdout], [], [], timeout)[0]:
                     raise OSError("Mac app did not respond. Check permissions on the Mac.")
                 result = json.loads(self.process.stdout.readline())
             except (OSError, ValueError) as exc:
