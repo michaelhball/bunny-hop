@@ -14,14 +14,18 @@ def adb(*args):
     return subprocess.check_output(["adb", "-s", serial, *args], text=True, timeout=30).strip()
 
 
-def wait_for_text(label, scroll=False):
+def wait_for_text(label, scroll=False, editable=False):
     labels = []
     for _ in range(12):
         adb("shell", "uiautomator", "dump", "/data/local/tmp/bunny-hop-ui.xml")
         tree = ElementTree.fromstring(adb("shell", "cat", "/data/local/tmp/bunny-hop-ui.xml"))
         labels = [node.get("text") for node in tree.iter("node") if node.get("text")]
         for node in tree.iter("node"):
-            if label.casefold() in (node.get("text", "").casefold(), node.get("content-desc", "").casefold()):
+            if editable:
+                if (node.get("class") == "android.widget.EditText" and node.get("focused") == "true"
+                        and node.get("text", "") == label):
+                    return node
+            elif label.casefold() in (node.get("text", "").casefold(), node.get("content-desc", "").casefold()):
                 return node
         if scroll:
             listing = tree.find(".//node[@class='android.widget.ListView'][@scrollable='true']")
@@ -32,6 +36,15 @@ def wait_for_text(label, scroll=False):
                 adb("shell", "input", "swipe", x, str(bottom - margin), x, str(top + margin), "220")
         time.sleep(.2)
     raise AssertionError(f"Missing screen control {label!r}. Visible emulator labels: {labels!r}")
+
+
+def save_text(initial, replacement):
+    # Input events issued while the previous menu is closing can go to its
+    # window. Wait for the editable field to own focus before sending text.
+    wait_for_text(initial, editable=True)
+    adb("shell", "input", "text", replacement)
+    wait_for_text(replacement, editable=True)
+    tap("Save")
 
 
 def tap(label, scroll=False, hold=False):

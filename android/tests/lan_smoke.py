@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import Mock
 from urllib.parse import urlencode
 
-from android.tests.scanner_smoke import adb, tap, wait_for_text
+from android.tests.scanner_smoke import adb, save_text, tap, wait_for_text
 from mac import companion
 
 
@@ -89,8 +89,7 @@ def run():
                 adb("shell", "wm", "size", "800x1600")
                 verify_columns(2)
                 tap("Second, work · window 1", hold=True)
-                adb("shell", "input", "text", "Research")
-                tap("Save")
+                save_text("Second", "Research")
                 wait_for_text("Research, work · window 1")
                 deck.rename_window.assert_called_once_with("$0:@1", "Research", None)
                 deck.action.assert_not_called()
@@ -115,12 +114,10 @@ def run():
 
                 tap("Work", hold=True)
                 tap("Rename page")
-                adb("shell", "input", "text", "Studio")
-                tap("Save")
+                save_text("Work", "Studio")
                 wait_for_text("Studio")
                 tap("Add a page")
-                adb("shell", "input", "text", "Tiny")
-                tap("Save")
+                save_text("", "Tiny")
                 tap("Tiny", hold=True)
                 tap("Delete page")
                 tap("Delete")
