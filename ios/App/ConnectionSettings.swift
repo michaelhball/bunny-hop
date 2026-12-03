@@ -14,6 +14,7 @@ struct ConnectionSettings: View {
     @State private var showPair = false
     @State private var confirmForget = false
     @State private var editingAddress = false
+    @State private var opened = false
 
     var body: some View {
         NavigationView {
@@ -34,19 +35,21 @@ struct ConnectionSettings: View {
                     }
                 }
                 if !store.paired || showPair {
-                    Section {
-                        Button { scanner = true } label: { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
-                        SecureField("Paste pairing link", text: $raw).textInputAutocapitalization(.never)
-                            .disableAutocorrection(true).focused($pasting).onSubmit { preview(raw) }
-                        if !raw.isEmpty { Button("Review pairing link") { preview(raw) } }
-                    } header: { Text("Pair Mac") } footer: {
-                        Text("Open bunny hop in the Mac menu bar and choose Pair phone… Keep both devices on the same local network.")
-                    }
                     if let invite {
                         Section("Confirm Mac") {
+                            Label(invite.host, systemImage: "desktopcomputer").font(.headline)
                             Text("Check that the code came from the bunny in your Mac’s menu bar.")
-                            Text(invite.host)
                             Button(pairing ? "Pairing…" : "Pair with this Mac") { establish(invite) }.disabled(pairing)
+                            Button("Use a different code") { self.invite = nil; problem = "" }.disabled(pairing)
+                        }
+                    } else {
+                        Section {
+                            Button { scanner = true } label: { Label("Scan QR code", systemImage: "qrcode.viewfinder") }
+                            SecureField("Paste pairing link", text: $raw).textInputAutocapitalization(.never)
+                                .disableAutocorrection(true).focused($pasting).onSubmit { preview(raw) }
+                            if !raw.isEmpty { Button("Review pairing link") { preview(raw) } }
+                        } header: { Text("Pair Mac") } footer: {
+                            Text("Open bunny hop in the Mac menu bar and choose Pair phone… Keep both devices on the same local network.")
                         }
                     }
                 }
@@ -75,6 +78,8 @@ struct ConnectionSettings: View {
                 }
             } message: { Text("Your pages stay on this iPhone. To pair again, disconnect in the Mac menu bar and show a new pairing code.") }
             .onAppear {
+                guard !opened else { return }
+                opened = true
                 if let initialLink, invite == nil { showPair = true; preview(initialLink) }
                 else if focusLink { pasting = true }
             }

@@ -46,6 +46,7 @@ class DeckActivity : Activity() {
     private var visible = false
     private var connected = false
     private var reading = false
+    private var pairingMac = false
     private val discovery by lazy { MacDiscovery(this) }
     private var discoverAfter = 0L
     private var sending = false
@@ -942,6 +943,7 @@ class DeckActivity : Activity() {
         if (requestCode == 7 && resultCode == RESULT_OK) data?.getStringExtra("SCAN_RESULT")?.let(::confirmPair)
     }
     private fun confirmPair(link: String) {
+        if (pairingMac) return
         val pairing = runCatching { Pairing.parse(link) }.getOrNull()
         if (pairing == null) { message("Invalid pairing code", "Use the QR code from the bunny hop menu on your Mac."); return }
         AlertDialog.Builder(this).setTitle("Pair with Mac?")
@@ -950,9 +952,18 @@ class DeckActivity : Activity() {
             .setNegativeButton("Cancel", null).show()
     }
     private fun pair(pairing: Pairing) {
+        if (pairingMac) return
+        pairingMac = true
+        val progress = AlertDialog.Builder(this).setMessage("Pairing with your Mac…").setCancelable(false).show()
         config.execute {
             val result = runCatching { MacConnection.pair(pairing, prefs, contentResolver) }
-            ui.post { if (!isDestroyed) result.fold(::useConnection) { message("Pairing failed", errorText(it)) } }
+            ui.post {
+                pairingMac = false
+                if (!isDestroyed) {
+                    progress.dismiss()
+                    result.fold(::useConnection) { message("Pairing failed", errorText(it)) }
+                }
+            }
         }
     }
     private fun useConnection(connection: MacConnection?, state: JSONObject? = null) {
