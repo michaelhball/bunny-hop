@@ -76,15 +76,18 @@ def run():
                 wait_for_text("Local network\n" + cipher)
                 tap("OK")
 
-                def tile_positions():
-                    return [list(map(int, re.findall(r"\d+", wait_for_text(label).get("bounds"))))[:2]
-                            for label in ("First, work · window 0", "Second, work · window 1")]
-                first, second = tile_positions()
-                assert first[1] == second[1] and first[0] < second[0], (first, second)
+                def verify_columns(count):
+                    for _ in range(4):
+                        first, second = [list(map(int, re.findall(r"\d+", wait_for_text(label).get("bounds"))))[:2]
+                                         for label in ("First, work · window 0", "Second, work · window 1")]
+                        if count == 2 and first[1] == second[1] and first[0] < second[0]: return
+                        if count == 1 and first[0] == second[0] and first[1] < second[1]: return
+                    raise AssertionError(f"Expected {count} columns, got tile positions {first} and {second}")
+                verify_columns(2)
                 adb("shell", "wm", "size", "640x1280")
-                first, second = tile_positions()
-                assert first[0] == second[0] and first[1] < second[1], (first, second)
+                verify_columns(1)
                 adb("shell", "wm", "size", "800x1600")
+                verify_columns(2)
                 tap("Second, work · window 1", hold=True)
                 adb("shell", "input", "text", "Research")
                 tap("Save")

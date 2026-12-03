@@ -62,6 +62,7 @@ class DeckActivity : Activity() {
     private lateinit var pins: LinearLayout
     private val windowTiles = mutableMapOf<String, WindowTile>()
     private lateinit var dictate: Button
+    private var columns = 1
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
     private fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     private fun label(value: String, size: Int, color: Int = Color.WHITE) = TextView(this).apply {
@@ -121,6 +122,15 @@ class DeckActivity : Activity() {
         tmuxPins = column(); live.addView(tmuxPins)
         windows = column(); live.addView(windows)
         pins = addPage()
+        surface.addOnLayoutChangeListener { _, left, _, right, _, _, _, _, _ ->
+            val minWidth = dp((300 * resources.configuration.fontScale.coerceAtLeast(1f)).roundToInt())
+            val next = if (right - left >= minWidth) 2 else 1
+            if (next != columns) {
+                columns = next
+                layoutTiles(windows, windowTiles.values.toList())
+                renderPins()
+            }
+        }
         dictate = button("Dictate", pink) { action("/mic") }
         dictate.contentDescription = "Dictate · toggle the Mac microphone"
         root.addView(dictate, params(-1, dp(60)))
@@ -171,12 +181,6 @@ class DeckActivity : Activity() {
         }
         override fun performClick(): Boolean { super.performClick(); return true }
     }
-    private val columns: Int
-        get() {
-            val config = resources.configuration
-            return if (config.screenWidthDp - 36 >= 300 * config.fontScale.coerceAtLeast(1f)) 2 else 1
-        }
-
     private fun layoutTiles(container: LinearLayout, tiles: List<View>) {
         container.removeAllViews()
         val count = columns
