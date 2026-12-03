@@ -19,6 +19,7 @@ fi
 echo "$sha  $cache" | shasum -a 256 -c -
 tar -xzf "$cache" --strip-components=1 -C "$out/Resources/runtime"
 cp app/Info.plist "$out/"
+cp app/Assets/BunnyHop.icns app/Assets/BunnyHopMenuTemplate*.png "$out/Resources/"
 cp ./*.py ./*.js "$out/Resources/bridge/"
 xcrun swiftc -O -target "$(uname -m)-apple-macos13.0" app/*.swift -o "$out/MacOS/BunnyHop"
 codesign --force --sign - "$stage/bunny hop.app"

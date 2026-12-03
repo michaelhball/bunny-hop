@@ -23,7 +23,11 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
     private var pairingRequested = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        item.button?.image = NSImage(systemSymbolName: "hare.fill", accessibilityDescription: "bunny hop")
+        let mark = NSImage(named: "BunnyHopMenuTemplate")
+        mark?.isTemplate = true
+        mark?.size = NSSize(width: 18, height: 18)
+        item.button?.image = mark
+        item.button?.setAccessibilityLabel("bunny hop")
         item.button?.toolTip = "bunny hop"
         menu.delegate = self
         menu.addItem(state)
