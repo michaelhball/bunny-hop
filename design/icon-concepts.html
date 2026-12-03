@@ -174,12 +174,20 @@
     .palette-label h3 { font-size: 13px; font-weight: 650; line-height: 1.25 }
     .palette-label .star { flex: none; width: 40px; min-height: 40px }
     .palette-label .star[aria-pressed=true] .ui-icon { fill: currentColor }
+    .ear-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+    .ear-grid .palette-preview { align-items: center }
+    .ear-detail { width: clamp(70px, 11vw, 139px); aspect-ratio: 1.45; border-radius: 6px;
+      background: linear-gradient(145deg, var(--top), var(--bottom)) }
+    .ear-grid .mac-icon { width: 52px }
+    .ear-label { display: flex; align-items: center; gap: 7px }
+    .ear-ink { width: 13px; height: 13px; flex: none; border-radius: 50%; background: var(--detail); box-shadow: inset 0 0 0 1px #0002 }
     .round-links { display: flex; gap: 14px; flex-wrap: wrap }
     @media (max-width: 730px) {
       .palette-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
       .palette-preview { padding-block: 13px }
       .palette-label { padding-left: 8px }
       .palette-label h3 { font-size: 12px }
+      .ear-grid .mac-icon { width: 40px }
     }
     .rabbits { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 7px }
     .rabbit { min-width: 0; padding: 8px 5px 7px; color: var(--ink); background: #f3eceb; border: 1px solid #dcd0ce;
@@ -471,10 +479,18 @@
         </div>
       </figure>
     </section>
+    <section class="round" id="ear-colours" aria-labelledby="ear-title">
+      <div class="round-heading">
+        <h2 class="section-heading" id="ear-title">Raspberry and cream · inner ears</h2>
+        <a class="section-link" href="#lift-off">Full icon palettes</a>
+      </div>
+      <p class="round-intro">Each close-up sits beside the full icon. Tap one to compare it with the original pink ears.</p>
+      <div class="palette-grid ear-grid" id="ear-options"></div>
+    </section>
     <section class="round" id="lift-off" aria-labelledby="lift-title">
       <div class="round-heading">
         <h2 class="section-heading" id="lift-title">Lift-off in colour</h2>
-        <a class="section-link" href="#cottontail">Compare side by side</a>
+        <div class="round-links"><a class="section-link" href="#ear-colours">Inner ear colours</a><a class="section-link" href="#cottontail">Compare side by side</a></div>
       </div>
       <p class="round-intro">Tap a colour to compare it with the original pink. Star your favourites.</p>
       <div class="palette-grid" id="lift-colours" data-mask="circle"></div>
@@ -568,10 +584,22 @@
       {id: "glacier", name: "Glacier and ink", source: {top: "#d3eeff", bottom: "#89b9e8", face: "#263857", detail: "#85b8dc", cut: "#a7cde9", stage: "#dfe8ef"}},
       {id: "damson", name: "Damson and lilac", source: {top: "#604267", bottom: "#39273f", face: "#f1d9ff", detail: "#be8ac6", cut: "#603d68", stage: "#e6dae8"}}
     ];
+    const raspberry = colours.find(colour => colour.id === "berry");
+    const earColours = [
+      ["honey", "Honey", "#d49739"],
+      ["pistachio", "Pistachio", "#9aa85d"],
+      ["seafoam", "Seafoam", "#71bba8"],
+      ["cornflower", "Cornflower", "#7d9dce"],
+      ["iris", "Iris", "#9782b6"],
+      ["cocoa", "Cocoa", "#995f42"]
+    ].map(([id, label, detail]) => ({
+      id: "berry-" + id, label, name: "Raspberry and cream · " + label + " ears", source: {...raspberry.source, detail}
+    }));
+    const allColours = [...colours, ...earColours];
     const shapeById = new Map(silhouettes.map(shape => [shape.id, shape]));
-    const colourById = new Map(colours.map(colour => [colour.id, colour]));
+    const colourById = new Map(allColours.map(colour => [colour.id, colour]));
     const pairKey = view => view.shape + "/" + view.colour;
-    const pairs = silhouettes.flatMap(shape => colours.map(colour => ({shape: shape.id, colour: colour.id})));
+    const pairs = silhouettes.flatMap(shape => allColours.map(colour => ({shape: shape.id, colour: colour.id})));
     const pairByKey = new Map(pairs.map(pair => [pairKey(pair), pair]));
     const pairName = view => shapeById.get(view.shape).name + " · " + colourById.get(view.colour).name;
     const roundKey = "bunny-hop-cottontail-review-v1";
@@ -655,7 +683,7 @@
       toggle.querySelector("span").textContent = value.trim() ? "Edit note" : "Note";
     }
     function displayRound() {
-      for (const card of byId("lift-colours").children) {
+      for (const card of document.querySelectorAll(".palette-card")) {
         card.querySelector(".star").setAttribute("aria-pressed", String(round.favourites.has("lift/" + card.dataset.colour)));
       }
       const same = round.views[0].shape === round.views[1].shape;
@@ -696,23 +724,32 @@
         }
       }
     }
-    for (const colour of colours) {
+    function paletteCard(colour, reference, preview, label) {
       const card = document.createElement("article");
       card.className = "palette-card";
       card.dataset.colour = colour.id;
       paint(card, colour.source);
-      card.innerHTML = `<button type="button" class="palette-preview" aria-label="Compare ${colour.name} with the original pink">
-          ${appIcon("lift", "mac")}${appIcon("lift", "android")}
-        </button><div class="palette-label"><h3>${colour.name}</h3>
+      card.innerHTML = `<button type="button" class="palette-preview" aria-label="Compare ${colour.name} with ${reference.name}">
+          ${preview}
+        </button><div class="palette-label"><h3>${label}</h3>
           <button type="button" class="star" aria-label="Favourite Lift-off in ${colour.name}">${uiIcon("star")}</button></div>`;
       card.querySelector(".palette-preview").addEventListener("click", () => {
-        round.views = [{shape: "lift", colour: "guava"}, {shape: "lift", colour: colour.id}];
+        round.views = [{shape: "lift", colour: reference.id}, {shape: "lift", colour: colour.id}];
         noteOpen.fill(false); displayRound(); persistRound();
         byId("comparison-1").querySelector(".colour-choice").focus({preventScroll: true});
         byId("comparisons").scrollIntoView({block: "center"});
       });
       card.querySelector(".star").addEventListener("click", () => togglePair({shape: "lift", colour: colour.id}));
-      byId("lift-colours").append(card);
+      return card;
+    }
+    for (const colour of colours) {
+      const preview = appIcon("lift", "mac") + appIcon("lift", "android");
+      byId("lift-colours").append(paletteCard(colour, colours[0], preview, colour.name));
+    }
+    for (const colour of earColours) {
+      const closeUp = '<svg aria-hidden="true" class="ear-detail" viewBox="32 2 58 48"><use href="#lift" width="128" height="128"/></svg>';
+      const label = '<span class="ear-label"><span class="ear-ink" aria-hidden="true"></span>' + colour.label + '</span>';
+      byId("ear-options").append(paletteCard(colour, raspberry, closeUp + appIcon("lift", "mac"), label));
     }
     function togglePair(view) {
       const key = pairKey(view);
@@ -742,7 +779,7 @@
       panel.className = "comparison";
       panel.setAttribute("aria-label", sideNames[side] + " comparison");
       const shapeOptions = silhouettes.map(shape => `<option value="${shape.id}">${shape.name}</option>`).join("");
-      const paletteOptions = colours.map(colour => `<option value="${colour.id}">${colour.name}</option>`).join("");
+      const paletteOptions = allColours.map(colour => `<option value="${colour.id}">${colour.name}</option>`).join("");
       panel.innerHTML = `<div class="proofs"></div>
         <div class="comparison-heading"><div class="compare-fields">
           <label class="compare-field">Silhouette<select class="shape-choice" aria-label="${sideNames[side]} silhouette">${shapeOptions}</select></label>
