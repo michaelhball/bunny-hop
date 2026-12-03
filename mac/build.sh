@@ -6,7 +6,10 @@ case "$(uname -m)" in
   x86_64) arch=x86_64; sha=da5273ffab2c8ea9dcade58c3f9fbf9df8cc43c7838b7d1e65b0a00b8c2e4e06 ;;
   *) exit 1 ;;
 esac
-out="build/bunny hop.app/Contents"
+mkdir -p build
+stage="$(mktemp -d build/package.XXXXXXXX)"
+trap 'rm -rf "$stage"' EXIT
+out="$stage/bunny hop.app/Contents"
 cache="build/cpython-3.13.18-$arch.tar.gz"
 mkdir -p "$out/MacOS" "$out/Resources/bridge" "$out/Resources/runtime"
 if [[ ! -f "$cache" ]]; then
@@ -18,6 +21,8 @@ tar -xzf "$cache" --strip-components=1 -C "$out/Resources/runtime"
 cp app/Info.plist "$out/"
 cp ./*.py ./*.js "$out/Resources/bridge/"
 xcrun swiftc -O -target "$(uname -m)-apple-macos13.0" app/main.swift -o "$out/MacOS/BunnyHop"
-codesign --force --sign - "build/bunny hop.app"
-codesign --verify "build/bunny hop.app"
+codesign --force --sign - "$stage/bunny hop.app"
+codesign --verify "$stage/bunny hop.app"
 "$out/Resources/runtime/bin/python3" -I -B -c 'import ssl, hashlib'
+if [[ -d "build/bunny hop.app" ]]; then mv "build/bunny hop.app" "$stage/previous.app"; fi
+mv "$stage/bunny hop.app" "build/bunny hop.app"

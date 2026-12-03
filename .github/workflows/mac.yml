@@ -19,4 +19,5 @@ jobs:
       - run: node --test mac/tests/mac_apps.test.js
       - run: mac/build.sh
       - name: Run companion and transport tests with the bundled runtime
-        run: '"mac/build/bunny hop.app/Contents/Resources/runtime/bin/python3" -m unittest discover -s mac/tests -v'
+        run: '"mac/build/bunny hop.app/Contents/Resources/runtime/bin/python3" -B -m unittest discover -s mac/tests -v'
+      - run: codesign --verify "mac/build/bunny hop.app"
