@@ -47,8 +47,10 @@ class TmuxIntegrationTest(unittest.TestCase):
                 with patch.object(bridge, "run", isolated_run), patch.object(deck, "activate"), \
                         patch.object(deck.claude, "snapshot", return_value={}):
                     self.assertEqual([w["target"] for w in deck.state()["windows"]], [first, second])
+                    tmux("set-option", "-w", "-t", second, "automatic-rename", "on")
                     name = r"-bunny #{session_name} 🐇\test;"
                     self.assertEqual(deck.rename_window(second, name), name)
+                    self.assertEqual(tmux("show-options", "-wv", "-t", second, "automatic-rename"), "off")
                     state = deck.state()["windows"]
                     self.assertEqual([(w["name"], w["active"]) for w in state],
                                      [("First", True), (name, False)])
