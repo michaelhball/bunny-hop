@@ -1,6 +1,5 @@
 import AppKit
 import CoreImage
-import ApplicationServices
 
 final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -13,7 +12,10 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
     private let bridge = Process()
     private var buffer = Data()
     private var panel: NSWindow?
+    private var settingsWindow: SettingsWindow?
+    private var service: NetService?
     private var expiry: Timer?
+    private var menuStatusTimer: Timer?
     private var displayedLink: String?
     private var networkLinks = [String]()
     private weak var pairingImage: NSImageView?
@@ -29,7 +31,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         connection.target = self
         menu.addItem(connection)
         updateConnection()
-        entry("Settings…", #selector(settings))
+        entry("Settings…", #selector(settings), key: ",")
         menu.addItem(.separator())
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         menu.addItem(withTitle: "Version " + version, action: nil, keyEquivalent: "")
@@ -49,6 +51,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         }
         bridge.terminationHandler = { [weak self] _ in
             DispatchQueue.main.async {
+                self?.service?.stop()
                 self?.state.image = nil
                 self?.state.title = "Bridge stopped · quit and reopen bunny hop"
                 self?.connection.action = nil
@@ -57,11 +60,18 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         do { try bridge.run() } catch { state.title = error.localizedDescription }
     }
 
-    private func entry(_ title: String, _ action: Selector) {
-        let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+    private func entry(_ title: String, _ action: Selector, key: String = "") {
+        let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
         entry.target = self
     }
-    func menuWillOpen(_ menu: NSMenu) { send("status") }
+    func menuWillOpen(_ menu: NSMenu) {
+        send("status")
+        menuStatusTimer?.invalidate()
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.send("status") }
+        RunLoop.main.add(timer, forMode: .common)
+        menuStatusTimer = timer
+    }
+    func menuDidClose(_ menu: NSMenu) { menuStatusTimer?.invalidate(); menuStatusTimer = nil }
     private func send(_ line: String) {
         guard bridge.isRunning else { return }
         try? input.fileHandleForWriting.write(contentsOf: Data((line + "\n").utf8))
@@ -72,10 +82,19 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
             let line = Data(buffer[..<end])
             buffer.removeSubrange(...end)
             guard let json = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
+            if let name = json["service"] as? String, let port = json["port"] as? Int32 {
+                service = NetService(domain: "local.", type: "_bunny-hop._tcp.", name: name, port: port)
+            }
+            if let addresses = json["addresses"] as? [String] {
+                settingsWindow?.addresses.values = addresses
+            }
             if let name = json["phone"] as? String {
+                if phone.isEmpty && !name.isEmpty { service?.publish() }
+                if !phone.isEmpty && name.isEmpty { service?.stop() }
                 phone = name
-                state.title = name.isEmpty ? "Ready to pair" : name + " paired"
-                state.image = name.isEmpty ? nil : NSImage(named: NSImage.statusAvailableName)
+                let online = json["connected"] as? Bool == true
+                state.title = name.isEmpty ? "Ready to pair" : name + (online ? " · Connected" : " paired · Offline")
+                state.image = name.isEmpty ? nil : NSImage(named: online ? NSImage.statusAvailableName : NSImage.statusNoneName)
                 updateConnection()
                 if needsInitialPairingCheck {
                     needsInitialPairingCheck = false
@@ -105,6 +124,10 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard !needsInitialPairingCheck else { return true }
+        if let settingsWindow, settingsWindow.isVisible || settingsWindow.isMiniaturized {
+            settingsWindow.present()
+            return true
+        }
         if phone.isEmpty { pair() } else { item.button?.performClick(nil) }
         return true
     }
@@ -199,22 +222,9 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         send("cancel")
     }
     @objc func settings() {
-        let alert = NSAlert()
-        alert.messageText = "bunny hop settings"
-        let access = AXIsProcessTrusted() ? "Accessibility is enabled." : "Accessibility is currently off."
-        alert.informativeText = access + " Whole-app pins work immediately. Individual windows may need Accessibility access for bunny hop. iTerm and browser windows can also request Automation permission the first time you use them."
-        alert.addButton(withTitle: "Accessibility Settings")
-        alert.addButton(withTitle: "Automation Settings")
-        alert.addButton(withTitle: "Done")
-        NSApp.activate(ignoringOtherApps: true)
-        let result = alert.runModal()
-        if result == .alertFirstButtonReturn {
-            _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") { NSWorkspace.shared.open(url) }
-        } else if result == .alertSecondButtonReturn,
-                  let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation") {
-            NSWorkspace.shared.open(url)
-        }
+        let window = settingsWindow ?? SettingsWindow { [weak self] in self?.send("addresses") }
+        settingsWindow = window
+        window.present()
     }
     @objc func disconnect() {
         let alert = NSAlert()
@@ -226,6 +236,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
     }
     @objc func quit() { NSApp.terminate(nil) }
     func applicationWillTerminate(_ notification: Notification) {
+        service?.stop()
         output.fileHandleForReading.readabilityHandler = nil
         try? input.fileHandleForWriting.close()
     }

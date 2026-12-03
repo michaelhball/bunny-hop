@@ -1,4 +1,5 @@
 import hashlib
+import base64
 import http.client
 import json
 import ssl
@@ -75,6 +76,21 @@ en7: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST>
             self.assertTrue(compatibility)
             self.assertTrue(all(c["aead"] and c["kea"] == "kx-ecdhe" for c in compatibility))
 
+    def test_only_recent_authenticated_contact_marks_a_paired_phone_online(self):
+        with tempfile.TemporaryDirectory() as temp, patch.object(companion.time, "monotonic", return_value=100) as clock:
+            path = Path(temp, "phones")
+            devices = companion.Devices(path)
+            token = devices.redeem(devices.issue().encode(), "QA phone")
+            self.assertEqual(devices.status(), {"phone": "QA phone", "connected": True})
+            self.assertFalse(companion.Devices(path).status()["connected"])
+            clock.return_value += companion.CONTACT_TIMEOUT
+            self.assertFalse(devices.accepts(b"wrong"))
+            self.assertEqual(devices.status(), {"phone": "QA phone", "connected": False})
+            self.assertTrue(devices.accepts(token.encode()))
+            self.assertTrue(devices.status()["connected"])
+            devices.revoke()
+            self.assertEqual(devices.status(), {"phone": "", "connected": False})
+
     def test_pair_replay_rotate_revoke_and_authenticate(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp)
@@ -84,7 +100,7 @@ en7: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST>
             with LocalPeerServer(("127.0.0.1", 0), ctx, devices, deck) as server:
                 thread = threading.Thread(target=server.serve_forever, daemon=True)
                 thread.start()
-                def send(method, route, auth):
+                def send(method, route, auth, headers=None):
                     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
                     tls.check_hostname = False
                     tls.load_verify_locations(cafile=str(path / "identity.pem"))
@@ -92,7 +108,7 @@ en7: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST>
                     try:
                         conn.connect()
                         self.assertEqual(hashlib.sha256(conn.sock.getpeercert(binary_form=True)).hexdigest(), pin)
-                        conn.request(method, route, headers={"Authorization": auth})
+                        conn.request(method, route, headers={"Authorization": auth, **(headers or {})})
                         response = conn.getresponse()
                         return response.status, json.loads(response.read())
                     finally:
@@ -108,6 +124,11 @@ en7: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST>
                     self.assertEqual(send("POST", "/pair", "Pair " + invite)[0], 401)
                     with patch.object(deck, "state", return_value={"windows": []}):
                         self.assertEqual(send("GET", "/state", "Bearer " + token)[0], 200)
+                        name = "Bunny’s QA 🐇"
+                        encoded = base64.urlsafe_b64encode(name.encode()).decode().rstrip("=")
+                        self.assertEqual(send("GET", "/state", "Bearer " + token,
+                                              {"X-Bunny-Hop-Device-Name": encoded, "X-Bunny-Hop-Model": "Model"})[0], 200)
+                        self.assertEqual(devices.phone, name)
                         self.assertTrue(companion.Devices(path / "phones").accepts(token.encode()))
                         devices.revoke()
                         self.assertEqual(send("GET", "/state", "Bearer " + token)[0], 401)

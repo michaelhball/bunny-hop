@@ -1,6 +1,8 @@
 package dev.bunnyhop
 
 import android.content.SharedPreferences
+import android.content.ContentResolver
+import android.provider.Settings
 import java.net.URI
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
@@ -49,7 +51,20 @@ data class Pairing(val host: String, val port: Int, val fingerprint: String, val
     }
 }
 
-class MacConnection private constructor(private val url: String, private val token: String, val fingerprint: String) {
+class MacConnection private constructor(private val url: String, private val token: String, val fingerprint: String,
+                                        private val resolver: ContentResolver) {
+    val host = URL(url).host
+    val port = URL(url).port
+    fun atAddress(address: String): MacConnection {
+        require(Pairing.isLanHost(address)) { "Enter the IPv4 address shown in bunny hop Settings on your Mac." }
+        return MacConnection("https://$address:$port", token, fingerprint, resolver)
+    }
+
+    fun encryptedPairing(): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+        val data = JSONObject().put("url", url).put("token", token).put("fp", fingerprint).toString()
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(data.toByteArray()), Base64.NO_WRAP)
+    }
     @Volatile var cipherSuite: String? = null
         private set
     private val sockets = run {
@@ -81,8 +96,14 @@ class MacConnection private constructor(private val url: String, private val tok
             conn.readTimeout = if (!post && path.startsWith("/apps/")) 50000 else 8000
             conn.instanceFollowRedirects = false
             conn.setRequestProperty("Authorization", (if (path == "/pair") "Pair " else "Bearer ") + token)
-            if (path == "/pair" || path == "/state") conn.setRequestProperty("X-Bunny-Hop-Model",
-                android.os.Build.MODEL.filter { it in ' '..'~' }.take(64))
+            if (path == "/pair" || path == "/state") {
+                val model = android.os.Build.MODEL.filter { it in ' '..'~' }.take(64)
+                val name = runCatching { Settings.Global.getString(resolver, Settings.Global.DEVICE_NAME) }
+                    .getOrNull()?.trim()?.takeIf { it.isNotEmpty() }?.take(64) ?: model
+                conn.setRequestProperty("X-Bunny-Hop-Model", if (name.all { it in ' '..'~' }) name else model)
+                conn.setRequestProperty("X-Bunny-Hop-Device-Name", Base64.encodeToString(name.toByteArray(Charsets.UTF_8),
+                    Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            }
             if (source.isNotEmpty()) conn.setRequestProperty("X-Bunny-Hop-Source", source)
             if (post) {
                 conn.requestMethod = "POST"
@@ -112,17 +133,15 @@ class MacConnection private constructor(private val url: String, private val tok
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
             return generator.generateKey()
         }
-        fun pair(p: Pairing, prefs: SharedPreferences): MacConnection {
+        fun pair(p: Pairing, prefs: SharedPreferences, resolver: ContentResolver): MacConnection {
             val url = "https://${p.host}:${p.port}"
-            val token = MacConnection(url, p.invite, p.fingerprint).request("/pair", true).getString("token")
+            val token = MacConnection(url, p.invite, p.fingerprint, resolver).request("/pair", true).getString("token")
             require(token.matches(Regex("[A-Za-z0-9_-]{43}")))
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-            val data = JSONObject().put("url", url).put("token", token).put("fp", p.fingerprint).toString()
-            val encrypted = Base64.encodeToString(cipher.iv + cipher.doFinal(data.toByteArray()), Base64.NO_WRAP)
-            check(prefs.edit().putString("pairedMac", encrypted).remove("code").commit())
-            return MacConnection(url, token, p.fingerprint)
+            val connection = MacConnection(url, token, p.fingerprint, resolver)
+            check(prefs.edit().putString("pairedMac", connection.encryptedPairing()).remove("code").commit())
+            return connection
         }
-        fun restore(prefs: SharedPreferences): MacConnection? {
+        fun restore(prefs: SharedPreferences, resolver: ContentResolver): MacConnection? {
             if (prefs.contains("code")) prefs.edit().remove("code").apply()
             val encrypted = prefs.getString("pairedMac", null) ?: return null
             return runCatching {
@@ -136,7 +155,7 @@ class MacConnection private constructor(private val url: String, private val tok
                     prefs.edit().remove("pairedMac").apply()
                     null
                 } else {
-                    MacConnection(url, data.getString("token"), data.getString("fp"))
+                    MacConnection(url, data.getString("token"), data.getString("fp"), resolver)
                 }
             }.getOrNull()
         }

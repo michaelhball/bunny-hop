@@ -40,6 +40,10 @@ def run(*args):
     return proc.stdout.rstrip("\n")
 
 
+class ChooseTmuxClient(ValueError):
+    pass
+
+
 class Deck:
     def __init__(self, client, terminal, browser):
         self.client = client
@@ -75,7 +79,7 @@ class Deck:
             return next(iter(clients))
         if not clients:
             raise ValueError("Attach a tmux client on the Mac.")
-        raise ValueError("Multiple tmux clients are attached. Choose the tmux tab in Setup.")
+        raise ChooseTmuxClient("Multiple tmux clients are attached.")
 
     def discover_tabs(self):
         rows = json.loads(run("osascript", "-l", "JavaScript", ITERM_SCRIPT))
@@ -95,7 +99,7 @@ class Deck:
             self.discover_tabs()
         tab = self.tabs.get(source)
         if not tab or not tab["client"] or clients.get(tab["tty"], (None, None))[1] != tab["client"]:
-            raise ValueError("Choose the tmux tab again in Setup.")
+            raise ChooseTmuxClient("The chosen tmux client is no longer attached.")
         return tab
 
     def iterm_source(self, tty, identity):
@@ -158,6 +162,8 @@ class Deck:
                 status = claude_activity.most_urgent(activity.get(pane) for pane in window_panes.get(item["target"], ()))
                 if status:
                     item["claudeStatus"] = status
+        except ChooseTmuxClient as exc:
+            return {"windows": [], "notice": str(exc), "needsTmuxClient": True}
         except ValueError as exc:
             notice = str(exc)
         return {"windows": windows, "notice": notice}

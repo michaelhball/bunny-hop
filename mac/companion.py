@@ -1,4 +1,5 @@
 """TLS transport and local menu-bar control pipe for the bundled Mac app."""
+import base64
 import hashlib
 import hmac
 import ipaddress
@@ -22,6 +23,7 @@ else:
 
 DATA = Path.home() / "Library/Application Support/bunny hop"
 PORT = 47832
+CONTACT_TIMEOUT = 8
 
 
 def atomic_write(path, data):
@@ -38,6 +40,7 @@ class Devices:
         self.lock = threading.Lock()
         self.invite = ""
         self.deadline = 0
+        self.last_contact = None
         saved = json.loads(path.read_text()) if path.exists() else {}
         self.hashes = dict.fromkeys(saved, "Android phone") if isinstance(saved, list) else saved
 
@@ -45,6 +48,11 @@ class Devices:
     def phone(self):
         with self.lock:
             return next(iter(self.hashes.values()), "")
+
+    def status(self):
+        with self.lock:
+            online = self.last_contact is not None and time.monotonic() - self.last_contact < CONTACT_TIMEOUT
+            return {"phone": next(iter(self.hashes.values()), ""), "connected": online}
 
     def save(self, phones):
         atomic_write(self.path, json.dumps(phones).encode())
@@ -65,6 +73,7 @@ class Devices:
             self.invite = ""
             token = secrets.token_urlsafe(32)
             self.save({hashlib.sha256(token.encode()).hexdigest(): model or "Android phone"})
+            self.last_contact = time.monotonic()
             return token
 
     def accepts(self, token, model=""):
@@ -72,6 +81,7 @@ class Devices:
             digest = hashlib.sha256(token).hexdigest()
             if digest not in self.hashes:
                 return False
+            self.last_contact = time.monotonic()
             # Keep the first returning authorized phone when upgrading a legacy
             # installation with several pairings. A single pairing survives as-is.
             if len(self.hashes) > 1 or (model and model != self.hashes[digest]):
@@ -82,10 +92,19 @@ class Devices:
         with self.lock:
             self.save({})
             self.invite = ""
+            self.last_contact = None
 
 
 class LANHandler(Handler):
     def model(self):
+        encoded = self.headers.get("X-Bunny-Hop-Device-Name", "")
+        if re.fullmatch(r"[A-Za-z0-9_-]{1,342}", encoded):
+            try:
+                name = base64.urlsafe_b64decode(encoded + "=" * (-len(encoded) % 4)).decode().strip()
+                if 0 < len(name) <= 64 and name.isprintable():
+                    return name
+            except ValueError:
+                pass
         name = self.headers.get("X-Bunny-Hop-Model", "").strip()
         return name if re.fullmatch(r"[ -~]{1,64}", name) else ""
 
@@ -171,13 +190,17 @@ def lan_addresses(config):
     return networks
 
 
-def pairing_networks(devices, fingerprint):
+def current_addresses():
     try:
         result = subprocess.run(["/sbin/ifconfig", "-a", "inet"], capture_output=True,
                                 text=True, check=True, timeout=3)
     except (OSError, subprocess.SubprocessError) as exc:
         raise ValueError("Could not read the Mac’s local network addresses. Try pairing again.") from exc
-    networks = lan_addresses(result.stdout)
+    return lan_addresses(result.stdout)
+
+
+def pairing_networks(devices, fingerprint):
+    networks = current_addresses()
     if not networks:
         raise ValueError("Connect this Mac to Wi-Fi or Ethernet, then open pairing again.")
     invite = devices.issue()
@@ -196,9 +219,9 @@ def main():
     devices = Devices(DATA / "devices.json")
     deck = Deck(None, "iTerm" if Path("/Applications/iTerm.app").exists() else "Terminal", None)
     with LANServer(("0.0.0.0", PORT), context, devices, deck) as server:
-        server.on_pair = lambda: emit(paired=True, phone=devices.phone)
+        server.on_pair = lambda: emit(paired=True, **devices.status())
         threading.Thread(target=server.serve_forever, daemon=True).start()
-        emit(ready=True, phone=devices.phone)
+        emit(ready=True, service="bunny-hop-" + fingerprint[:24], port=PORT, **devices.status())
         try:
             for command in sys.stdin:
                 try:
@@ -206,9 +229,14 @@ def main():
                         emit(networks=pairing_networks(devices, fingerprint))
                     elif command.strip() == "revoke":
                         devices.revoke()
-                        emit(ready=True, phone="")
+                        emit(ready=True, **devices.status())
                     elif command.strip() == "status":
-                        emit(ready=True, phone=devices.phone)
+                        emit(ready=True, **devices.status())
+                    elif command.strip() == "addresses":
+                        try:
+                            emit(addresses=list(current_addresses()))
+                        except ValueError:
+                            emit(addresses=[])
                     elif command.strip() == "cancel":
                         with devices.lock:
                             devices.invite = ""

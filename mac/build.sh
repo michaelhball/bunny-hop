@@ -20,7 +20,7 @@ echo "$sha  $cache" | shasum -a 256 -c -
 tar -xzf "$cache" --strip-components=1 -C "$out/Resources/runtime"
 cp app/Info.plist "$out/"
 cp ./*.py ./*.js "$out/Resources/bridge/"
-xcrun swiftc -O -target "$(uname -m)-apple-macos13.0" app/PairingQR.swift app/main.swift -o "$out/MacOS/BunnyHop"
+xcrun swiftc -O -target "$(uname -m)-apple-macos13.0" app/*.swift -o "$out/MacOS/BunnyHop"
 codesign --force --sign - "$stage/bunny hop.app"
 codesign --verify "$stage/bunny hop.app"
 "$out/Resources/runtime/bin/python3" -I -B -c 'import ssl, hashlib'

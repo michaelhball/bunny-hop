@@ -15,6 +15,11 @@ from mac import companion
 
 
 class PairingHandler(companion.LANHandler):
+    def do_GET(self):
+        if self.path == "/state" and getattr(self.server, "unavailable", False):
+            return self.reply(503, {"error": "Test Mac unavailable"})
+        return super().do_GET()
+
     def do_POST(self):
         if self.path == "/pair":
             self.server.negotiated = self.connection.version(), self.connection.cipher()[0]
@@ -138,8 +143,11 @@ def run():
                 assert version == "TLSv1.3", version
                 tap("Setup")
                 tap("Connection details", scroll=True)
-                wait_for_text("Local network\n" + cipher)
-                tap("OK")
+                wait_for_text("Mac address: 10.0.2.2\n" + cipher)
+                tap("Change address…")
+                wait_for_text("10.0.2.2", editable=True)
+                tap("Save")
+                wait_for_text("Connected to Mac")
                 wait_for_text("+  Add your first page")
                 tap("Add a page")
                 tap("Live tmux windows")
@@ -225,6 +233,19 @@ def run():
                 tap("Studio", hold=True)
                 tap("Show live tmux windows")
                 wait_for_text("First, work · window 0")
+                # Exercise the live page's inline selection without opening Setup.
+                source_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+                deck.discover_tabs.return_value = {"tabs": [dict(id=source_id, tmux=True, name="QA client", location="Window 1")]}
+                deck.state.side_effect = lambda selected=None: ({"windows": [], "needsTmuxClient": True,
+                    "notice": "Multiple tmux clients are attached."} if not selected else {"windows": windows, "notice": ""})
+                tap("Choose tmux client")
+                tap("QA client · Window 1")
+                wait_for_text("First, work · window 0")
+                server.unavailable = True
+                wait_for_text("Retry")
+                tap("Retry")
+                server.unavailable = False
+                wait_for_text("Connected to Mac")
                 assert any(call.args[0] == "/tmux/42-100/$0:@1" for call in deck.action.call_args_list)
                 tap("Add a page")
                 tap("Blank page")

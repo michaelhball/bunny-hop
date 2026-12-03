@@ -52,6 +52,8 @@ class BridgeTest(unittest.TestCase):
     def test_multiple_clients_require_a_selection(self):
         with self.assertRaisesRegex(ValueError, "client"):
             self.server.deck.choose_client({"/dev/tty1": "$1:@1", "/dev/tty2": "$2:@2"})
+        with patch.object(bridge, "run", return_value="client\t/dev/a\t$1:@1\t1/1\nclient\t/dev/b\t$2:@2\t2/2"):
+            self.assertTrue(self.server.deck.state()["needsTmuxClient"])
 
     def test_only_authenticated_rename_accepts_a_bounded_json_name(self):
         route = "/window/$1:@2/rename"
@@ -107,7 +109,7 @@ class BridgeTest(unittest.TestCase):
         deck = self.server.deck
         deck.tabs = {"old": {"tty": "/dev/test", "client": "42/7"}}
         run.return_value = "/dev/test\t$1:@1\t57/9"
-        with self.assertRaisesRegex(ValueError, "Choose"):
+        with self.assertRaisesRegex(bridge.ChooseTmuxClient, "attached"):
             deck.action("/window/$1:@1", "old")
         self.assertEqual(run.call_count, 1)
 
