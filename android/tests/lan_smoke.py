@@ -477,13 +477,15 @@ def run():
                 wait_for_text("Shipped, tmux window")
                 deck.rename_window.assert_called_with("$1:@2", "Shipped", play_tab["id"], "42-100", play_key)
 
-                # Swipe from Play to the mixed page, then use pins from both sessions.
+                # The earlier drag put Studio before tmux. Swipe through the saved order.
                 tap("Play")
-                tile = wait_for_text("Shipped, play · window 0")
-                _, top, _, bottom = map(int, re.findall(r"\d+", tile.get("bounds")))
-                y = str((top + bottom) // 2)
-                adb("shell", "input", "swipe", "110", y, "670", y, "240")
-                assert wait_for_text("Studio").get("selected") == "true"
+                for current_tile, previous_tab in [("Shipped, play · window 0", "tmux"),
+                                                   ("First, work · window 0", "Studio")]:
+                    tile = wait_for_text(current_tile)
+                    _, top, _, bottom = map(int, re.findall(r"\d+", tile.get("bounds")))
+                    y = str((top + bottom) // 2)
+                    adb("shell", "input", "swipe", "110", y, "670", y, "240")
+                    assert wait_for_text(previous_tab).get("selected") == "true", previous_tab
                 pin_tmux_window("Shipped · play · window 0", "QA play · Window 2 · Tab 3")
                 verify_grid_add("Analysis, tmux window", "Shipped, tmux window")
                 deck.action.reset_mock()
