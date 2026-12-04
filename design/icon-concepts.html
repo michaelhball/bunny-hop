@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#f8f6f1">
-  <title>bunny hop · Icon concepts</title>
+  <title>bunnyhop · Icon concepts</title>
   <link rel="icon" href="icons/lift-off.svg" type="image/svg+xml">
   <style>
     :root {
@@ -476,7 +476,7 @@
     <div class="wrap">
       <div class="wordmark">
         <svg viewBox="100 44 312 250" aria-hidden="true" style="color:#332822"><g fill="currentColor"><use href="#ear-l"/><use href="#ear-r"/></g><path d="M186 263q69-38 139 0" fill="none" stroke="currentColor" stroke-width="23" stroke-linecap="round"/></svg>
-        bunny hop
+        bunnyhop
       </div>
       <button class="primary review-open" type="button"><svg aria-hidden="true" class="ui-icon"><use href="#ui-review"/></svg>Review feedback</button>
     </div>
@@ -484,7 +484,7 @@
   <main class="wrap">
     <section class="hero" aria-labelledby="page-title">
       <div class="hero-intro">
-        <h1 id="page-title">Icons for <em>bunny hop</em></h1>
+        <h1 id="page-title">Icons for <em>bunnyhop</em></h1>
         <p>Compare the leaping bunnies in your favourite colours. Star the combinations you like and leave notes for the next round.</p>
       </div>
       <figure class="family">
@@ -937,7 +937,7 @@
     });
     byId("close").addEventListener("click", () => byId("review").close());
     function feedback() {
-      const lines = ["# bunny hop icon feedback", "", "## Shortlist", ""];
+      const lines = ["# bunnyhop icon feedback", "", "## Shortlist", ""];
       const selected = selectedNames();
       lines.push(...(selected.length ? selected.map(name => "- " + name) : ["No favourites selected."]));
       if (state.overall.trim()) lines.push("", "## Overall direction", "", state.overall.trim());
@@ -977,7 +977,7 @@
     byId("download").addEventListener("click", () => {
       const url = URL.createObjectURL(new Blob([feedback()], {type: "text/markdown;charset=utf-8"}));
       const link = document.createElement("a");
-      link.href = url; link.download = "bunny-hop-icon-feedback.md";
+      link.href = url; link.download = "bunnyhop-icon-feedback.md";
       document.body.append(link); link.click(); link.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
       byId("export-status").textContent = "Feedback file prepared.";

@@ -38,7 +38,7 @@ class DeckActivity : Activity() {
     private val card = Color.rgb(54, 46, 60)
     private val pink = Color.rgb(255, 195, 220)
     private val muted = Color.rgb(207, 193, 208)
-    private val prefs by lazy { getPreferences(MODE_PRIVATE) }
+    private val prefs by lazy { getSharedPreferences("DeckActivity", MODE_PRIVATE) }
     private val deck by lazy { DeckPages(prefs) }
     private var mac: MacConnection? = null
     private val source get() = deck.source(page)
@@ -255,7 +255,7 @@ class DeckActivity : Activity() {
         when (next) {
             Guide.PAIR -> {
                 guideHeading("Pair your Mac", "Use your phone as a shortcut to the apps and windows on your Mac.")
-                guideBody.addView(label("Open bunny hop on your Mac. Click the bunny in the menu bar and choose Pair phone…", 16).apply {
+                guideBody.addView(label("Open bunnyhop on your Mac. Click the bunny in the menu bar and choose Pair phone…", 16).apply {
                     background = background(card)
                     setPadding(dp(14), dp(12), dp(14), dp(12))
                 }, guideRow())
@@ -263,7 +263,7 @@ class DeckActivity : Activity() {
                 guideBody.addView(button("Scan Mac QR code", pink, ::scanMac), guideRow())
                 guideBody.addView(button("Paste pairing link") { pastePairingLink() }, guideRow())
                 guideBody.addView(button("I need the Mac app") {
-                    message("The Mac companion", "Open bunny hop from Applications on your Mac. If you need a copy, ask the person who invited you to test for the Mac app.")
+                    message("The Mac companion", "Open bunnyhop from Applications on your Mac. If you need a copy, ask the person who invited you to test for the Mac app.")
                 }, guideRow())
             }
             Guide.MAKE -> buildFirstButtonForm()
@@ -749,7 +749,7 @@ class DeckActivity : Activity() {
                     .setMessage("Mac address: ${connection.host}\n${connection.cipherSuite ?: "Waiting for a secure connection"}")
                     .setPositiveButton("Done", null)
                     .setNeutralButton("Change address…") { _, _ ->
-                        editor("Mac address", connection.host, "Address from bunny hop Settings on Mac") { address, finish ->
+                        editor("Mac address", connection.host, "Address from bunnyhop Settings on Mac") { address, finish ->
                             checkAddresses(connection, listOf(address), finish)
                         }
                     }.show()
@@ -788,7 +788,7 @@ class DeckActivity : Activity() {
             menu("Choose tmux window", labels) { index ->
                 val window = windows[index]
                 val route = window.string("pinRoute")
-                if (route.isEmpty()) message("Update bunny hop on your Mac", "Update the Mac companion to pin individual tmux windows.")
+                if (route.isEmpty()) message("Update bunnyhop on your Mac", "Update the Mac companion to pin individual tmux windows.")
                 else add(target, window.string("name"), "tmux window", route, selected.tabId)
             }
         }
@@ -931,7 +931,7 @@ class DeckActivity : Activity() {
         action = "com.google.zxing.client.android.SCAN"
         putExtra(Intents.Scan.ORIENTATION_LOCKED, false)
         putExtra("SCAN_FORMATS", "QR_CODE")
-        putExtra("PROMPT_MESSAGE", "Scan the QR code in the bunny hop Mac menu")
+        putExtra("PROMPT_MESSAGE", "Scan the QR code in the bunnyhop Mac menu")
     }, 7)
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -945,7 +945,7 @@ class DeckActivity : Activity() {
     private fun confirmPair(link: String) {
         if (pairingMac) return
         val pairing = runCatching { Pairing.parse(link) }.getOrNull()
-        if (pairing == null) { message("Invalid pairing code", "Use the QR code from the bunny hop menu on your Mac."); return }
+        if (pairing == null) { message("Invalid pairing code", "Use the QR code from the bunnyhop menu on your Mac."); return }
         AlertDialog.Builder(this).setTitle("Pair with Mac?")
             .setMessage("Connect securely to ${pairing.host}. Check that the code came from the bunny in your Mac’s menu bar.")
             .setPositiveButton("Pair") { _, _ -> pair(pairing) }

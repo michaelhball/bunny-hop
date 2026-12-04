@@ -6,6 +6,9 @@ import sys
 import time
 from xml.etree import ElementTree
 
+PACKAGE = "com.agiantbunny.hop"
+DECK = PACKAGE + "/dev.bunnyhop.DeckActivity"
+
 
 def adb(*args):
     serial = os.environ.get("ANDROID_SERIAL", "")
@@ -70,12 +73,12 @@ def expect_rotation(label, expected):
 if __name__ == "__main__":
     assert adb("shell", "getprop", "ro.kernel.qemu") == "1", "Use a disposable emulator."
     adb("install", "-r", sys.argv[1])
-    adb("shell", "pm", "clear", "dev.bunnyhop")
-    adb("shell", "pm", "grant", "dev.bunnyhop", "android.permission.CAMERA")
+    adb("shell", "pm", "clear", PACKAGE)
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA")
     rotation = adb("shell", "wm", "user-rotation").split()
-    prompt = "Scan the QR code in the bunny hop Mac menu"
+    prompt = "Scan the QR code in the bunnyhop Mac menu"
     try:
-        adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
+        adb("shell", "am", "start", "-n", DECK)
         for orientation in ("0", "1"):
             adb("shell", "wm", "user-rotation", "lock", orientation)
             expect_rotation("Pair your Mac", orientation)

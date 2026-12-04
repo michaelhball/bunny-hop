@@ -27,8 +27,8 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         mark?.isTemplate = true
         mark?.size = NSSize(width: 18, height: 18)
         item.button?.image = mark
-        item.button?.setAccessibilityLabel("bunny hop")
-        item.button?.toolTip = "bunny hop"
+        item.button?.setAccessibilityLabel("bunnyhop")
+        item.button?.toolTip = "bunnyhop"
         menu.delegate = self
         menu.addItem(state)
         menu.addItem(.separator())
@@ -39,7 +39,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         menu.addItem(.separator())
         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
         menu.addItem(withTitle: "Version " + version, action: nil, keyEquivalent: "")
-        entry("Quit bunny hop", #selector(quit))
+        entry("Quit bunnyhop", #selector(quit))
         item.menu = menu
         let resources = Bundle.main.resourceURL!
         bridge.executableURL = resources.appendingPathComponent("runtime/bin/python3")
@@ -57,7 +57,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
             DispatchQueue.main.async {
                 self?.service?.stop()
                 self?.state.image = nil
-                self?.state.title = "Bridge stopped · quit and reopen bunny hop"
+                self?.state.title = "Bridge stopped · quit and reopen bunnyhop"
                 self?.connection.action = nil
             }
         }
@@ -160,7 +160,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         image.layer?.backgroundColor = NSColor.white.cgColor
         let title = NSTextField(labelWithString: "Pair your phone")
         title.font = .systemFont(ofSize: 24, weight: .semibold)
-        let hint = NSTextField(wrappingLabelWithString: "Connect your phone to the same local network and tap Scan Mac QR code in bunny hop. This code works once and expires in 3 minutes.")
+        let hint = NSTextField(wrappingLabelWithString: "Connect your phone to the same local network and tap Scan Mac QR code in bunnyhop. This code works once and expires in 3 minutes.")
         hint.preferredMaxLayoutWidth = 300
         let copy = NSButton(title: "Copy pairing link", target: self, action: #selector(copyLink))
         networkLinks = networks.compactMap { $0["link"] }
@@ -189,7 +189,7 @@ final class Companion: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenu
         image.heightAnchor.constraint(equalToConstant: 272).isActive = true
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 364, height: networks.count > 1 ? 535 : 490),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "bunny hop"
+        window.title = "bunnyhop"
         window.contentView = stack
         window.delegate = self
         window.isReleasedWhenClosed = false

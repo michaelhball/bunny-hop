@@ -9,7 +9,7 @@ esac
 mkdir -p build
 stage="$(mktemp -d build/package.XXXXXXXX)"
 trap 'rm -rf "$stage"' EXIT
-out="$stage/bunny hop.app/Contents"
+out="$stage/bunnyhop.app/Contents"
 cache="build/cpython-3.13.18-$arch.tar.gz"
 mkdir -p "$out/MacOS" "$out/Resources/bridge" "$out/Resources/runtime"
 if [[ ! -f "$cache" ]]; then
@@ -22,8 +22,8 @@ cp app/Info.plist "$out/"
 cp app/Assets/BunnyHop.icns app/Assets/BunnyHopMenuTemplate*.png "$out/Resources/"
 cp ./*.py ./*.js "$out/Resources/bridge/"
 xcrun swiftc -O -target "$(uname -m)-apple-macos13.0" app/*.swift -o "$out/MacOS/BunnyHop"
-codesign --force --sign - "$stage/bunny hop.app"
-codesign --verify "$stage/bunny hop.app"
+codesign --force --sign - "$stage/bunnyhop.app"
+codesign --verify "$stage/bunnyhop.app"
 "$out/Resources/runtime/bin/python3" -I -B -c 'import ssl, hashlib'
-if [[ -d "build/bunny hop.app" ]]; then mv "build/bunny hop.app" "$stage/previous.app"; fi
-mv "$stage/bunny hop.app" "build/bunny hop.app"
+if [[ -d "build/bunnyhop.app" ]]; then mv "build/bunnyhop.app" "$stage/previous.app"; fi
+mv "$stage/bunnyhop.app" "build/bunnyhop.app"

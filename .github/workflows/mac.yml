@@ -21,5 +21,5 @@ jobs:
       - name: Verify the pairing QR round trip
         run: xcrun swiftc mac/app/PairingQR.swift mac/tests/qr/main.swift -o mac/build/qr-test && mac/build/qr-test
       - name: Run companion and transport tests with the bundled runtime
-        run: '"mac/build/bunny hop.app/Contents/Resources/runtime/bin/python3" -B -m unittest discover -s mac/tests -v'
-      - run: codesign --verify "mac/build/bunny hop.app"
+        run: '"mac/build/bunnyhop.app/Contents/Resources/runtime/bin/python3" -B -m unittest discover -s mac/tests -v'
+      - run: codesign --verify "mac/build/bunnyhop.app"

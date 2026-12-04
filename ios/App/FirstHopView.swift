@@ -14,7 +14,7 @@ struct FirstHopIntro: View {
                     Text("Pair your Mac").font(.title2.bold()).accessibilityAddTraits(.isHeader)
                     Text("Use your phone as a shortcut to the apps and windows on your Mac.")
                         .foregroundColor(HopColor.muted)
-                    Label("Open bunny hop on your Mac. Click the bunny in the menu bar and choose Pair phone…", systemImage: "desktopcomputer")
+                    Label("Open bunnyhop on your Mac. Click the bunny in the menu bar and choose Pair phone…", systemImage: "desktopcomputer")
                         .padding(14).frame(maxWidth: .infinity, alignment: .leading)
                         .background(HopColor.card, in: RoundedRectangle(cornerRadius: 12))
                     Text("Keep both devices on the same local network.").font(.subheadline).foregroundColor(HopColor.muted)
@@ -22,7 +22,7 @@ struct FirstHopIntro: View {
                         .buttonStyle(FirstHopButton())
                     Button("Paste pairing link", action: paste).frame(minHeight: 44)
                     DisclosureGroup("I need the Mac app") {
-                        Text("Open bunny hop from Applications on your Mac. If you need a copy, ask the person who invited you to test for the Mac app.")
+                        Text("Open bunnyhop from Applications on your Mac. If you need a copy, ask the person who invited you to test for the Mac app.")
                             .font(.subheadline).foregroundColor(HopColor.muted).padding(.vertical, 6)
                     }
                 }

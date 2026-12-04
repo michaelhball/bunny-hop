@@ -1,4 +1,4 @@
-# bunny hop hands-on test plan
+# bunnyhop hands-on test plan
 
 Start with the four checks under **First pass**. Allow about 10 minutes after setup. Judge a hop by the window you can see and type into on the Mac. A pink tile on the phone alone can hide a focus bug.
 

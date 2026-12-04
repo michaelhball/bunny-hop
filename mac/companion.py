@@ -163,7 +163,7 @@ def identity(root):
         with tempfile.TemporaryDirectory(dir=root) as temp:
             crt, key = Path(temp, "cert.pem"), Path(temp, "key.pem")
             subprocess.run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-                            "-sha256", "-days", "3650", "-subj", "/CN=bunny hop", "-keyout", key,
+                            "-sha256", "-days", "3650", "-subj", "/CN=bunnyhop", "-keyout", key,
                             "-out", crt], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
             atomic_write(identity_file, crt.read_bytes() + key.read_bytes())
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

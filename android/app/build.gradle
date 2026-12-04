@@ -8,11 +8,11 @@ android {
     compileSdk 36
 
     defaultConfig {
-        applicationId 'dev.bunnyhop'
+        applicationId 'com.agiantbunny.hop'
         minSdk 26
         targetSdk 36
-        versionCode 15
-        versionName '0.0.13'
+        versionCode 17
+        versionName '0.0.15'
     }
 }
 

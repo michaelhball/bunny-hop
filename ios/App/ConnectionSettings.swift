@@ -49,7 +49,7 @@ struct ConnectionSettings: View {
                                 .disableAutocorrection(true).focused($pasting).onSubmit { preview(raw) }
                             if !raw.isEmpty { Button("Review pairing link") { preview(raw) } }
                         } header: { Text("Pair Mac") } footer: {
-                            Text("Open bunny hop in the Mac menu bar and choose Pair phone… Keep both devices on the same local network.")
+                            Text("Open bunnyhop in the Mac menu bar and choose Pair phone… Keep both devices on the same local network.")
                         }
                     }
                 }
@@ -65,7 +65,7 @@ struct ConnectionSettings: View {
                 PairQRScanner(onCode: { text in scanner = false; preview(text) }, onCancel: { scanner = false })
             }
             .sheet(isPresented: $editingAddress) {
-                NameEditor(title: "Mac address", initial: store.host ?? "", prompt: "Address from bunny hop on your Mac", keyboard: .URL) { address in
+                NameEditor(title: "Mac address", initial: store.host ?? "", prompt: "Address from bunnyhop on your Mac", keyboard: .URL) { address in
                     try await store.changeAddress(address)
                     editingAddress = false
                 }

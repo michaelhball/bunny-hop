@@ -55,7 +55,7 @@ function run(argv) {
 
     @unittest.skipUnless(sys.platform == "darwin", "requires AppKit")
     def test_packaged_menu_template_has_two_monochrome_representations(self):
-        app = MAC / "build" / "bunny hop.app"
+        app = MAC / "build" / "bunnyhop.app"
         if not app.exists():
             self.skipTest("build the Mac companion to check its packaged resources")
         for name in ("BunnyHop.icns", "BunnyHopMenuTemplate.png", "BunnyHopMenuTemplate@2x.png"):

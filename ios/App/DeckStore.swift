@@ -295,7 +295,7 @@ final class DeckStore: ObservableObject {
     }
     func renameWindow(_ route: String, to name: String, source: TmuxSource) async throws {
         guard !name.isEmpty, name.unicodeScalars.count <= 128 else { throw DeckFailure("Use between 1 and 128 characters.") }
-        guard TmuxSource.sessionKey(from: route) != nil else { throw DeckFailure("Update bunny hop on your Mac to confirm which window you’re renaming.") }
+        guard TmuxSource.sessionKey(from: route) != nil else { throw DeckFailure("Update bunnyhop on your Mac to confirm which window you’re renaming.") }
         guard active, connected else { throw DeckFailure("Reconnect to your Mac and try again.") }
         try await withCheckedThrowingContinuation { (end: CheckedContinuation<Void, Error>) in
             enqueue(route + "/rename", source: source, name: name) { end.resume(with: $0) }

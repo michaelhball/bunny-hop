@@ -104,5 +104,5 @@ func decodePayload<T: Decodable>(_ type: T.Type, _ json: Any) throws -> T {
     guard JSONSerialization.isValidJSONObject(json) else { throw DeckFailure("The Mac returned an unreadable response.") }
     let data = try JSONSerialization.data(withJSONObject: json)
     do { return try JSONDecoder().decode(type, from: data) }
-    catch { throw DeckFailure("The Mac returned an unexpected response. Check its bunny hop version.") }
+    catch { throw DeckFailure("The Mac returned an unexpected response. Check its bunnyhop version.") }
 }

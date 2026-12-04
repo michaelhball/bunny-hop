@@ -245,7 +245,7 @@ private struct TmuxPinPicker: View {
             } label: {
                 VStack(alignment: .leading) {
                     Text(window.name)
-                    Text(window.pinRoute == nil ? "Update bunny hop on your Mac to pin this window." : window.detail).font(.footnote).foregroundColor(.secondary)
+                    Text(window.pinRoute == nil ? "Update bunnyhop on your Mac to pin this window." : window.detail).font(.footnote).foregroundColor(.secondary)
                 }
             }.disabled(TmuxSource.sessionKey(from: window.pinRoute) == nil)
         }, extra: { Button("Choose another tmux session") { choosing = true } })

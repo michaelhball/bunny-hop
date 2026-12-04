@@ -8,3 +8,7 @@ __pycache__/
 xcuserdata/
 DerivedData/
 *.xcresult/
+*.p12
+*.jks
+*.keystore
+*.aab

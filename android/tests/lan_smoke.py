@@ -10,7 +10,7 @@ from unittest.mock import Mock
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 
-from android.tests.scanner_smoke import adb, expect_rotation, save_text, tap, wait_for_text
+from android.tests.scanner_smoke import DECK, PACKAGE, adb, expect_rotation, save_text, tap, wait_for_text
 from mac import companion
 
 
@@ -42,7 +42,7 @@ class EmulatorLANServer(companion.LANServer):
 def present_invite(port, fingerprint, invite):
     query = urlencode(dict(host="10.0.2.2", port=port, fp=fingerprint, invite=invite))
     link = shlex.quote("bunnyhop://pair?" + query)
-    adb("shell", "am start -a android.intent.action.VIEW -n dev.bunnyhop/.DeckActivity -d " + link)
+    adb("shell", f"am start -a android.intent.action.VIEW -n {DECK} -d " + link)
     tap("Pair")
 
 APK = "android/app/build/outputs/apk/debug/app-debug.apk"
@@ -109,7 +109,7 @@ def tap_keyboard_done():
 
 def install_saved_layout(values):
     # Seed an older debug install's preferences, then use a normal in-place update.
-    adb("shell", "am", "force-stop", "dev.bunnyhop")
+    adb("shell", "am", "force-stop", PACKAGE)
     root = ElementTree.Element("map")
     for key, value in values.items():
         if isinstance(value, int):
@@ -118,9 +118,9 @@ def install_saved_layout(values):
             ElementTree.SubElement(root, "string", name=key).text = value if isinstance(value, str) else json.dumps(value)
     xml = shlex.quote(ElementTree.tostring(root, encoding="unicode"))
     write = "mkdir -p shared_prefs && printf %s " + xml + " > shared_prefs/DeckActivity.xml"
-    adb("shell", "run-as dev.bunnyhop sh -c " + shlex.quote(write))
+    adb("shell", f"run-as {PACKAGE} sh -c " + shlex.quote(write))
     adb("install", "-r", APK)
-    adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
+    adb("shell", "am", "start", "-n", DECK)
 
 
 def verify_legacy_upgrade():
@@ -143,7 +143,7 @@ def verify_legacy_upgrade():
     assert wait_for_text("Mixed").get("selected") == "true"
     wait_for_text("Notes, tmux window")
     wait_for_text("Vara AI, Brave Browser window")
-    preferences = ElementTree.fromstring(adb("shell", "run-as", "dev.bunnyhop", "cat", "shared_prefs/DeckActivity.xml"))
+    preferences = ElementTree.fromstring(adb("shell", "run-as", PACKAGE, "cat", "shared_prefs/DeckActivity.xml"))
     assert preferences.find("int[@name='layoutVersion']").get("value") == "3"
     assert preferences.find("string[@name='tmuxSource']") is None
     upgraded = json.loads(preferences.find("string[@name='deckPages']").text)
@@ -155,7 +155,7 @@ def verify_legacy_upgrade():
     save_text("tmux", "Offline")
     wait_for_text("Choose tmux session")
     verify_grid_add()
-    adb("shell", "pm", "clear", "dev.bunnyhop")
+    adb("shell", "pm", "clear", PACKAGE)
 
 
 def run():
@@ -218,8 +218,8 @@ def run():
             thread.start()
             try:
                 def relaunch():
-                    adb("shell", "am", "force-stop", "dev.bunnyhop")
-                    adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
+                    adb("shell", "am", "force-stop", PACKAGE)
+                    adb("shell", "am", "start", "-n", DECK)
 
                 relaunch()
                 wait_for_text("Pair your Mac")
@@ -499,7 +499,7 @@ def run():
                 tap("tmux")
                 wait_for_text("Notes, Mac app")
                 adb("install", "-r", APK)
-                adb("shell", "am", "start", "-n", "dev.bunnyhop/.DeckActivity")
+                adb("shell", "am", "start", "-n", DECK)
                 wait_for_text("Connected to Mac")
                 wait_for_text("Notes, Mac app")
                 tap("Studio")

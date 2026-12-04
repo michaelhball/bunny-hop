@@ -38,7 +38,7 @@ struct DeckView: View {
                     Image(uiImage: image).resizable().frame(width: 34, height: 34)
                         .clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)
                 }
-                Text("bunny hop").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.65)
+                Text("bunnyhop").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.65)
                 Circle().fill(store.connected ? HopColor.green : HopColor.muted)
                     .frame(width: 10, height: 10).accessibilityLabel(connectionLabel)
                 Spacer()

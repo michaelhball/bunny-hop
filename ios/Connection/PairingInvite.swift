@@ -20,7 +20,7 @@ struct PairingInvite {
     static func parse(_ raw: String) throws -> Self {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         let prefix = "bunnyhop://pair?"
-        let invalid = ConnectionError("Use the pairing code shown by bunny hop on your Mac.")
+        let invalid = ConnectionError("Use the pairing code shown by bunnyhop on your Mac.")
         guard text.utf8.count <= 512, text.hasPrefix(prefix) else { throw invalid }
         let pairs = text.dropFirst(prefix.count).split(separator: "&", omittingEmptySubsequences: false)
         var fields: [String: String] = [:]

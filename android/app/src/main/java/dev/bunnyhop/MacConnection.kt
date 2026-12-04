@@ -61,7 +61,7 @@ class MacConnection private constructor(private val url: String, private val tok
         HostnameVerifier { requestHost, _ -> requestHost == expectedHost }
     }
     fun atAddress(address: String): MacConnection {
-        require(Pairing.isLanHost(address)) { "Enter the IPv4 address shown in bunny hop Settings on your Mac." }
+        require(Pairing.isLanHost(address)) { "Enter the IPv4 address shown in bunnyhop Settings on your Mac." }
         return MacConnection("https://$address:$port", token, fingerprint, resolver)
     }
 

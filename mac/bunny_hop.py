@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local Mac bridge for the Bunny Hop Android remote."""
+"""Local Mac bridge for the bunnyhop Android remote."""
 import hmac
 import json
 import re
@@ -453,4 +453,4 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    raise SystemExit("Open the bunny hop Mac companion to pair with your phone.")
+    raise SystemExit("Open the bunnyhop Mac companion to pair with your phone.")

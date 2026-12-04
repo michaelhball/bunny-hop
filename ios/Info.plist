@@ -3,11 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key><string>en</string>
-    <key>CFBundleDisplayName</key><string>bunny hop</string>
+    <key>CFBundleDisplayName</key><string>bunnyhop</string>
     <key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
     <key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-    <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+    <key>CFBundleName</key><string>bunnyhop</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
@@ -20,7 +20,7 @@
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>NSBonjourServices</key><array><string>_bunny-hop._tcp</string></array>
     <key>NSLocalNetworkUsageDescription</key><string>Find and reconnect to your paired Mac so your buttons can switch windows.</string>
-    <key>NSCameraUsageDescription</key><string>Scan the pairing code shown by bunny hop on your Mac.</string>
+    <key>NSCameraUsageDescription</key><string>Scan the pairing code shown by bunnyhop on your Mac.</string>
     <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
     <key>UILaunchScreen</key><dict/>
     <key>UISupportedInterfaceOrientations</key>

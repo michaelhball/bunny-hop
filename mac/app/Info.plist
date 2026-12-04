@@ -3,14 +3,15 @@
 <plist version="1.0"><dict>
 <key>CFBundleExecutable</key><string>BunnyHop</string>
 <key>CFBundleIdentifier</key><string>dev.bunnyhop.mac</string>
-<key>CFBundleName</key><string>bunny hop</string>
+<key>CFBundleName</key><string>bunnyhop</string>
+<key>CFBundleDisplayName</key><string>bunnyhop</string>
 <key>CFBundleIconFile</key><string>BunnyHop.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.0.10</string>
-<key>CFBundleVersion</key><string>11</string>
+<key>CFBundleShortVersionString</key><string>0.0.11</string>
+<key>CFBundleVersion</key><string>12</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>LSUIElement</key><true/>
-<key>NSAppleEventsUsageDescription</key><string>bunny hop uses Automation to bring the iTerm tabs and browser windows you pin to the front.</string>
-<key>NSLocalNetworkUsageDescription</key><string>bunny hop connects to your paired phone over your local network.</string>
+<key>NSAppleEventsUsageDescription</key><string>bunnyhop uses Automation to bring the iTerm tabs and browser windows you pin to the front.</string>
+<key>NSLocalNetworkUsageDescription</key><string>bunnyhop connects to your paired phone over your local network.</string>
 <key>NSBonjourServices</key><array><string>_bunny-hop._tcp</string></array>
 </dict></plist>
