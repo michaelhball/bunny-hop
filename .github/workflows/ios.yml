@@ -1,6 +1,7 @@
 name: iPhone CI
 on:
   push:
+    branches: ['**']
     paths: ['ios/**', '.github/workflows/ios.yml']
   pull_request:
     paths: ['ios/**', '.github/workflows/ios.yml']
