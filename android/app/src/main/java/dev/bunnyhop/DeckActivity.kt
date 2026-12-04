@@ -14,7 +14,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
-import android.view.DragEvent
 import android.view.ViewConfiguration
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.Gravity
@@ -607,57 +606,102 @@ class DeckActivity : Activity() {
             ?.let { visibleRoutes.getOrNull(it + offset) }?.let { DragItem.Hop(page, it) }
     }
 
+    private class DragSource(val item: () -> DragItem)
+    private fun dropTarget(item: DragItem, x: Float, y: Float): Pair<View, DragItem>? {
+        val container = if (item is DragItem.Tab) nav else grid
+        val point = IntArray(2)
+        fun hit(view: View): Pair<View, DragItem>? {
+            val source = view.getTag(R.id.drag_source) as? DragSource
+            if (source != null && view.isShown) {
+                view.getLocationOnScreen(point)
+                if (x >= point[0] && x < point[0] + view.width && y >= point[1] && y < point[1] + view.height)
+                    return view to source.item()
+            } else if (view is android.view.ViewGroup) {
+                for (i in 0 until view.childCount) hit(view.getChildAt(i))?.let { return it }
+            }
+            return null
+        }
+        return hit(container)
+    }
+
     @Suppress("ClickableViewAccessibility")
     private fun reorderable(view: View, item: () -> DragItem, edit: () -> Unit) {
+        view.setTag(R.id.drag_source, DragSource(item))
+        view.setOnLongClickListener { edit(); true }
         val slop = ViewConfiguration.get(this).scaledTouchSlop
-        var touching = false
+        val timeout = ViewConfiguration.getLongPressTimeout().toLong()
         var held = false
+        var moved = false
         var x = 0f
         var y = 0f
-        view.setOnLongClickListener {
-            if (touching) {
-                held = true
-                view.parent?.requestDisallowInterceptTouchEvent(true)
-            } else edit()
-            true
+        var hovered: View? = null
+        var ghost: android.graphics.drawable.BitmapDrawable? = null
+        fun root() = view.rootView
+        fun arm() {
+            if (held || !view.isAttachedToWindow) return
+            held = true
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            view.parent?.requestDisallowInterceptTouchEvent(true)
+        }
+        val hold = Runnable { arm() }
+        fun highlight(target: View?) {
+            if (target === hovered) return
+            hovered?.scaleX = 1f; hovered?.scaleY = 1f
+            hovered = target
+            target?.scaleX = .94f; target?.scaleY = .94f
+        }
+        fun preview(event: MotionEvent) {
+            if (ghost == null && view.width > 0 && view.height > 0) {
+                val bitmap = android.graphics.Bitmap.createBitmap(view.width, view.height, android.graphics.Bitmap.Config.ARGB_8888)
+                view.draw(android.graphics.Canvas(bitmap))
+                ghost = android.graphics.drawable.BitmapDrawable(resources, bitmap).also { it.alpha = 215; root().overlay.add(it) }
+            }
+            val position = IntArray(2)
+            view.getLocationOnScreen(position)
+            val rootPosition = IntArray(2)
+            root().getLocationOnScreen(rootPosition)
+            val left = (position[0] - rootPosition[0] + event.rawX - x).roundToInt()
+            val top = (position[1] - rootPosition[1] + event.rawY - y).roundToInt()
+            ghost?.setBounds(left, top, left + view.width, top + view.height)
+            highlight(dropTarget(item(), event.rawX, event.rawY)?.first?.takeUnless { it === view })
+        }
+        fun finish() {
+            view.removeCallbacks(hold)
+            ghost?.let { root().overlay.remove(it) }; ghost = null
+            highlight(null); view.isPressed = false
+            view.parent?.requestDisallowInterceptTouchEvent(false)
+            held = false; moved = false
         }
         view.setOnTouchListener { _, event ->
+            val outsideSlop = abs(event.rawX - x) > slop || abs(event.rawY - y) > slop
             when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> { touching = true; held = false; x = event.rawX; y = event.rawY }
-                MotionEvent.ACTION_MOVE -> if (held && (abs(event.rawX - x) > slop || abs(event.rawY - y) > slop)) {
-                    if (view.startDragAndDrop(null, View.DragShadowBuilder(view), item(), 0)) {
-                        held = false; touching = false; view.isPressed = false
-                        return@setOnTouchListener true
-                    }
+                MotionEvent.ACTION_DOWN -> {
+                    x = event.rawX; y = event.rawY; held = false; moved = false; view.isPressed = true
+                    view.postDelayed(hold, timeout)
+                }
+                MotionEvent.ACTION_MOVE -> if (outsideSlop || moved) {
+                    if (!held && !moved && event.eventTime - event.downTime >= timeout) arm()
+                    moved = true; view.isPressed = false
+                    if (held) preview(event) else view.removeCallbacks(hold)
                 }
                 MotionEvent.ACTION_UP -> {
-                    touching = false
-                    if (held) {
-                        held = false; view.isPressed = false
-                        view.parent?.requestDisallowInterceptTouchEvent(false)
-                        edit()
-                        return@setOnTouchListener true
+                    val longPress = held || (!moved && event.eventTime - event.downTime >= timeout)
+                    val from = item()
+                    val dragging = longPress && (moved || outsideSlop)
+                    val tap = !longPress && !moved && !outsideSlop
+                    val to = if (dragging) dropTarget(from, event.rawX, event.rawY)?.second else null
+                    finish()
+                    when {
+                        to != null -> move(from, to)
+                        longPress && !dragging -> view.performLongClick()
+                        tap -> view.performClick()
                     }
                 }
-                MotionEvent.ACTION_CANCEL -> { touching = false; held = false }
-            }
-            false
-        }
-        view.setOnDragListener { target, event ->
-            val from = event.localState as? DragItem ?: return@setOnDragListener false
-            val to = item()
-            if (!(from is DragItem.Tab && to is DragItem.Tab ||
-                  from is DragItem.Hop && to is DragItem.Hop && from.owner == to.owner)) return@setOnDragListener false
-            when (event.action) {
-                DragEvent.ACTION_DRAG_ENTERED -> if (from != to) { target.scaleX = .94f; target.scaleY = .94f }
-                DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> { target.scaleX = 1f; target.scaleY = 1f }
-                DragEvent.ACTION_DROP -> {
-                    target.scaleX = 1f; target.scaleY = 1f
-                    ui.post { move(from, to) }
-                }
+                MotionEvent.ACTION_CANCEL -> finish()
             }
             true
         }
+
         view.accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
                 super.onInitializeAccessibilityNodeInfo(host, info)

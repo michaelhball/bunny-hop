@@ -79,7 +79,7 @@ def center(label):
 
 def drag(source, destination):
     points = [*center(source), *center(destination)]
-    adb("shell", "input", "draganddrop", *map(str, points), "600")
+    adb("shell", "input", "draganddrop", *map(str, points), "1400")
 
 
 def pin_tmux_window(window, session=None):
@@ -373,6 +373,8 @@ def run():
                 wait_for_text("Notes, Mac app")
                 verify_grid_add("Notes, Mac app", "First, work · window 0", "Research, work · window 1")
                 drag("Research, work · window 1", "Notes, Mac app")
+                first, second = center("Research, work · window 1"), center("Notes, Mac app")
+                assert (first[1], first[0]) < (second[1], second[0]), (first, second)
                 relaunch()
                 wait_for_text("Connected to Mac")
                 notes_xy, research_xy = center("Notes, Mac app"), center("Research, work · window 1")
