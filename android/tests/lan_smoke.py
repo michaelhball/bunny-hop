@@ -6,7 +6,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 from urllib.parse import urlencode
 from xml.etree import ElementTree
 
@@ -230,7 +230,11 @@ def run():
         apps = [dict(brave, running=False)]
         deck.mac_target.side_effect = lambda path, listing: {"items": list(apps)}
         deck.mac_apps.call.return_value = {"png": ""}
-        with EmulatorLANServer(("127.0.0.1", 0), context, devices, deck) as server:
+        chat = {"id": "cccccccc-1111-4111-8111-0123456789ab", "name": "Design review", "pinned": True}
+        chat_states = {}
+        deck.codex.snapshot.side_effect = lambda wanted: {k: v for k, v in chat_states.items() if k in wanted}
+        with patch("mac.conversations.recent_codex", return_value=[chat]), \
+             EmulatorLANServer(("127.0.0.1", 0), context, devices, deck) as server:
             server.RequestHandlerClass = PairingHandler
             server.reused_state_socket = threading.Event()
             port = server.server_port
@@ -577,6 +581,30 @@ def run():
                     tap(title + ", Slack")
                     wait_for_text("Connected to Mac")
                     assert any(call.args[0] == route for call in deck.action.call_args_list)
+                apps[:] = [{"id": "com.openai.codex", "name": "Codex", "running": True}]
+                tap("Add a button")
+                tap("Mac app or window")
+                tap("Codex")
+                tap("Choose a Codex chat…")
+                tap(chat["name"])
+                label = chat["name"] + ", Codex chat"
+                wait_for_text(label)
+                chat_states[chat["id"]] = "busy"
+                wait_for_text(label + ", Codex Working")
+                chat_states[chat["id"]] = "idle"
+                tap(label + ", Codex Ready")
+                wait_for_text("Connected to Mac")
+                deck.action.assert_any_call("/chat/codex/" + chat["id"], None, None)
+                chat_states.clear()
+                wait_for_text(label)
+                chat_states[chat["id"]] = "busy"
+                wait_for_text(label + ", Codex Working")
+                server.unavailable = True
+                wait_for_text("Retry")
+                wait_for_text(label)
+                server.unavailable = False
+                tap("Retry")
+                wait_for_text(label + ", Codex Working")
                 devices.revoke()
                 wait_for_text("Disconnected by Mac. Pair again to reconnect.")
                 wait_for_text("Pair Mac")

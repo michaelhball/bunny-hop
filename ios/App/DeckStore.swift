@@ -296,7 +296,8 @@ final class DeckStore: ObservableObject {
         }
     }
     private func readState(_ connection: MacConnection, _ source: TmuxSource) async throws -> DeckSnapshot {
-        let response = try await connection.request("/state", source: source.tab, session: source.wireSession)
+        let chats = page?.pins.compactMap(\.codexChatID) ?? []
+        let response = try await connection.request("/state", source: source.tab, session: source.wireSession, codexIDs: chats)
         return try decodePayload(DeckSnapshot.self, response)
     }
     private func apply(_ state: DeckSnapshot) {
@@ -325,7 +326,9 @@ final class DeckStore: ObservableObject {
         if next != layout { layout = next; persist() }
     }
     func activity(for pin: DeckPin) -> String? {
-        guard connected, pin.isTmux else { return nil }
+        guard connected else { return nil }
+        if let id = pin.codexChatID { return snapshot.codexActivity?[id.uuidString.lowercased()] }
+        guard pin.isTmux else { return nil }
         return snapshot.pinWindows?.first { $0.pinRoute == pin.route }?.claudeStatus ??
             snapshot.windows.first { $0.pinRoute == pin.route }?.claudeStatus
     }

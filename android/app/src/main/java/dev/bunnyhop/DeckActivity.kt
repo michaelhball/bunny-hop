@@ -35,6 +35,8 @@ import java.util.concurrent.Executors
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+private val codexChatRoute = Regex("/chat/codex/([0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12})")
+
 class DeckActivity : Activity() {
     private val paper = Color.rgb(25, 22, 30)
     private val card = Color.rgb(54, 46, 60)
@@ -90,6 +92,8 @@ class DeckActivity : Activity() {
     private var pinState: Map<String, JSONObject> = emptyMap()
     private val windowTiles = mutableMapOf<String, WindowTile>()
     private val pinnedWindows = mutableMapOf<String, TmuxTile>()
+    private val pinnedChats = mutableMapOf<String, ActivityTile>()
+    private var chatStates: JSONObject? = null
     private lateinit var dictate: Button
     private var columns = 1
     private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
@@ -438,7 +442,7 @@ class DeckActivity : Activity() {
         setTypeface(typeface, Typeface.BOLD); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
     }
 
-    private enum class ClaudeStatus(val label: String, val color: Int) {
+    private enum class AgentStatus(val label: String, val color: Int) {
         BUSY("Working", 0xff91caff.toInt()),
         WAITING("Needs input", 0xffffcc7c.toInt()),
         IDLE("Ready", 0xffa3d8b2.toInt());
@@ -453,15 +457,38 @@ class DeckActivity : Activity() {
         }
     }
 
-    private open inner class TmuxTile : Tile() {
-        private val title = tileTitle()
-        private val detail = label("", 12, muted).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
-        private val activityLabel = label("", 13).apply {
+    private open inner class ActivityTile(private val provider: String) : Tile() {
+        private var description = ""
+        val activityLabel = label("", 13).apply {
             compoundDrawablePadding = dp(6)
             visibility = View.GONE
         }
-        var activity: ClaudeStatus? = null
+        var activity: AgentStatus? = null
             private set
+        fun describeAs(base: String) {
+            description = base
+            describe()
+        }
+        fun showActivity(next: AgentStatus?) {
+            if (activity == next) return
+            activity = next
+            activityLabel.visibility = if (next == null) View.GONE else View.VISIBLE
+            if (next != null) {
+                val dot = background(next.color, 4).apply { setBounds(0, 0, dp(8), dp(8)) }
+                activityLabel.setCompoundDrawablesRelative(dot, null, null, null)
+                activityLabel.text = next.label
+                activityLabel.setTextColor(next.color)
+            }
+            describe()
+        }
+        private fun describe() {
+            contentDescription = description + (activity?.let { ", $provider " + it.label } ?: "")
+        }
+    }
+
+    private open inner class TmuxTile : ActivityTile("Claude") {
+        private val title = tileTitle()
+        private val detail = label("", 12, muted).apply { maxLines = 2; ellipsize = TextUtils.TruncateAt.END }
         init {
             orientation = LinearLayout.VERTICAL
             addView(title); addView(detail)
@@ -476,22 +503,7 @@ class DeckActivity : Activity() {
                 val fill = background(card).apply { if (selected) setStroke(dp(2), pink) }
                 background = RippleDrawable(ColorStateList.valueOf(0x33ffffff), fill, null)
             }
-            describe()
-        }
-        fun showActivity(next: ClaudeStatus?) {
-            if (activity == next) return
-            activity = next
-            activityLabel.visibility = if (next == null) View.GONE else View.VISIBLE
-            if (next != null) {
-                val dot = background(next.color, 4).apply { setBounds(0, 0, dp(8), dp(8)) }
-                activityLabel.setCompoundDrawablesRelative(dot, null, null, null)
-                activityLabel.text = next.label
-                activityLabel.setTextColor(next.color)
-            }
-            describe()
-        }
-        private fun describe() {
-            contentDescription = "${title.text}, ${detail.text}" + (activity?.let { ", Claude " + it.label } ?: "")
+            describeAs("$name, $subtitle")
         }
     }
 
@@ -508,17 +520,22 @@ class DeckActivity : Activity() {
             pinRoute = window.string("pinRoute")
             name = window.string("name")
             bind(name, window.string("detail"), window.optBoolean("active"))
-            showActivity(ClaudeStatus.parse(window.string("claudeStatus")))
+            showActivity(AgentStatus.parse(window.string("claudeStatus")))
         }
     }
 
     private fun renderPins() {
-        pinnedWindows.clear()
+        pinnedWindows.clear(); pinnedChats.clear()
         pinTiles = if (page < 0) emptyList() else deck.pins(page).objects().mapIndexed { index, entry ->
             val route = entry.string("route")
             val name = entry.string("label")
             val kind = entry.string("kind")
-            val tile = (if (route.startsWith("/tmux/")) TmuxTile() else Tile()).apply {
+            val chatID = codexChatRoute.matchEntire(route)?.groupValues?.get(1)?.lowercase()
+            val tile = when {
+                route.startsWith("/tmux/") -> TmuxTile()
+                chatID != null -> ActivityTile("Codex")
+                else -> Tile()
+            }.apply {
                 contentDescription = "$name, $kind"
                 setOnClickListener {
                     if (entry.optBoolean("firstHop")) tryFirstHop(entry)
@@ -544,7 +561,13 @@ class DeckActivity : Activity() {
                     visibility = View.GONE
                 }
                 tile.addView(icon, params(dp(36), dp(36)).apply { marginEnd = dp(8) })
-                tile.addView(tileTitle().apply { text = name }, params(0, -2).apply { weight = 1f })
+                val title = tileTitle().apply { text = name }
+                val labels = if (tile is ActivityTile && chatID != null) {
+                    tile.describeAs("$name, $kind")
+                    pinnedChats[chatID] = tile
+                    column().apply { addView(title); addView(tile.activityLabel) }
+                } else title
+                tile.addView(labels, params(0, -2).apply { weight = 1f })
                 mac?.let { connection ->
                     icons.load(connection, app) { bitmap ->
                         if (mac === connection) { icon.setImageBitmap(bitmap); icon.visibility = View.VISIBLE }
@@ -561,8 +584,11 @@ class DeckActivity : Activity() {
     }
 
     private fun updatePinnedActivity() {
+        for ((id, tile) in pinnedChats) {
+            tile.showActivity(AgentStatus.parse(chatStates?.string(id).orEmpty()))
+        }
         for ((route, tile) in pinnedWindows) {
-            tile.showActivity(ClaudeStatus.parse(pinState[route]?.string("claudeStatus").orEmpty()))
+            tile.showActivity(AgentStatus.parse(pinState[route]?.string("claudeStatus").orEmpty()))
         }
     }
 
@@ -1410,8 +1436,12 @@ class DeckActivity : Activity() {
         if (!visible || reading || sending) return
         reading = true
         val session = generation; val version = revision; val selected = source
+        val chats = pinnedChats.keys.toList()
         reader.execute {
-            val result = runCatching { connection.request("/state", source = selected.tabId, tmuxSession = selected.sessionKey.ifEmpty { "auto" }) }
+            val result = runCatching {
+                connection.request("/state", source = selected.tabId,
+                    tmuxSession = selected.sessionKey.ifEmpty { "auto" }, codexIDs = chats)
+            }
             ui.post {
                 reading = false
                 if (!visible || sending) return@post
@@ -1445,6 +1475,7 @@ class DeckActivity : Activity() {
         val list = data.getJSONArray("windows")
         val pinWindows = data.optJSONArray("pinWindows")
         val reportedKey = data.string("sessionKey")
+        chatStates = data.optJSONObject("codexActivity")
         val snapshot = list.toString() + (pinWindows?.toString() ?: "") + reportedKey
         if (previous != snapshot) {
             previous = snapshot
@@ -1472,8 +1503,9 @@ class DeckActivity : Activity() {
             }
             val metadata = pinWindows?.objects() ?: reported
             pinState = metadata.associateBy { it.string("pinRoute") }
-            if (deck.updateWindowNames(metadata)) renderPins() else updatePinnedActivity()
+            if (deck.updateWindowNames(metadata)) renderPins()
         }
+        updatePinnedActivity()
         if (deck.live(page) && windowTiles.isEmpty()) {
             needsClient = true
             if (tmuxNotice.isEmpty()) tmuxNotice = "Choose an attached session for this page."
@@ -1496,6 +1528,7 @@ class DeckActivity : Activity() {
             abandonDictation()
             previous = ""
             pinState = emptyMap()
+            chatStates = null
             windowTiles.values.forEach { it.showActivity(null) }
             updatePinnedActivity()
         }

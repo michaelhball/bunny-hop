@@ -92,7 +92,7 @@ class MacConnection private constructor(private val url: String, private val tok
     }
 
     fun request(path: String, post: Boolean = false, source: String = "", body: JSONObject? = null,
-                tmuxSession: String = ""): JSONObject {
+                tmuxSession: String = "", codexIDs: List<String> = emptyList()): JSONObject {
         val conn = URL(url + path).openConnection() as HttpsURLConnection
         try {
             conn.sslSocketFactory = sockets
@@ -109,6 +109,9 @@ class MacConnection private constructor(private val url: String, private val tok
                 conn.setRequestProperty("X-Bunny-Hop-Model", if (name.all { it in ' '..'~' }) name else model)
                 conn.setRequestProperty("X-Bunny-Hop-Device-Name", Base64.encodeToString(name.toByteArray(Charsets.UTF_8),
                     Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING))
+            }
+            if (path == "/state" && codexIDs.isNotEmpty()) {
+                conn.setRequestProperty("X-Bunny-Hop-Codex", if (codexIDs.size > 96) "all" else codexIDs.joinToString(","))
             }
             if (source.isNotEmpty()) conn.setRequestProperty("X-Bunny-Hop-Source", source)
             if (tmuxSession.isNotEmpty()) conn.setRequestProperty("X-Bunny-Hop-Session", tmuxSession)

@@ -48,6 +48,8 @@ final class CompanionFlowTests: XCTestCase {
         let page = try XCTUnwrap(store.page?.id)
         store.setSource(page, work)
         store.addPin(pin, to: page)
+        let chat = DeckPin(name: "Design review", kind: "Codex chat", route: "/chat/codex/CAFECAFE-1111-4111-8111-0123456789AB")
+        store.addPin(chat, to: page)
         // A fresh store uses both the Keychain credentials and the saved mixed page.
         let reopened = DeckStore(defaults: defaults)
         XCTAssertEqual(reopened.page?.source, work)
@@ -57,10 +59,13 @@ final class CompanionFlowTests: XCTestCase {
         try await waitUntil { reopened.connected && reopened.snapshot.sessionKey == work.session }
         XCTAssertEqual(reopened.snapshot.windows.map(\.name), ["Work window"])
         XCTAssertEqual(reopened.activity(for: pin), "waiting")
+        XCTAssertEqual(reopened.activity(for: chat), "busy")
+        XCTAssertEqual(chat.appID, "com.openai.codex")
         reopened.tap(pin.route, source: pin.source)
         reopened.tap("/mic")
         try await waitUntil { reopened.snapshot.notice == "Fixture hop then dictate complete." }
         XCTAssertTrue(reopened.actionNotice.isEmpty)
+        XCTAssertEqual(reopened.activity(for: chat), "idle")
         #else
         throw XCTSkip("This test uses an isolated simulator Keychain.")
         #endif

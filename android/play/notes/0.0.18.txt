@@ -1,0 +1,1 @@
+Pinned Codex chats now show a blue Working dot during a turn and a green Ready dot when it ends. Existing chat buttons pick this up automatically when paired with Mac companion 0.0.14 or later.

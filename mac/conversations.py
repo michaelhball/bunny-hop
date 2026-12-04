@@ -138,14 +138,19 @@ def _ordered_chats(rows, index, sidebar, orders, root):
 
 
 
+def latest_database(root, prefix):
+    matches = [(int(m[1]), path) for path in root.glob(prefix + "_*.sqlite")
+               if (m := re.fullmatch(re.escape(prefix) + r"_([0-9]+)\.sqlite", path.name))]
+    return max(matches)[1] if matches else None
+
+
 def recent_codex():
     root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve()
-    databases = [(int(match[1]), path) for path in root.glob("state_*.sqlite")
-                 if (match := re.fullmatch(r"state_([0-9]+)\.sqlite", path.name))]
+    database = latest_database(root, "state")
     try:
         sidebar, orders = _sidebar(root)
-        if databases:
-            with closing(_read_only(max(databases)[1])) as db:
+        if database:
+            with closing(_read_only(database)) as db:
                 columns = {row[1] for row in db.execute("PRAGMA table_info(threads)")}
                 recency = next((key for key in ("recency_at_ms", "updated_at_ms", "updated_at") if key in columns), "0")
                 name = "name" if "name" in columns else "NULL"

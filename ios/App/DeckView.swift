@@ -363,9 +363,9 @@ struct HopTile: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.headline).foregroundColor(active ? HopColor.pink : .white).lineLimit(3)
                 if let subtitle { Text(subtitle).font(.caption).foregroundColor(HopColor.muted).lineLimit(2) }
-                if let activity, let status = claudeLabel(activity) {
+                if let activity, let status = activityLabel(activity) {
                     HStack(spacing: 4) { Circle().fill(status.1).frame(width: 7, height: 7); Text(status.0).font(.caption.weight(.medium)) }
-                        .foregroundColor(status.1).accessibilityLabel("Claude " + status.0)
+                        .foregroundColor(status.1).accessibilityLabel((app == "com.openai.codex" ? "Codex " : "Claude ") + status.0)
                 }
             }
             Spacer(minLength: 0)
@@ -374,7 +374,7 @@ struct HopTile: View {
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(active ? HopColor.pink : .clear, lineWidth: 2))
         .accessibilityElement(children: .combine).accessibilityAddTraits(active ? .isSelected : [])
     }
-    private func claudeLabel(_ activity: String) -> (String, Color)? {
+    private func activityLabel(_ activity: String) -> (String, Color)? {
         switch activity {
         case "busy": return ("Working", Color(red: 0.57, green: 0.79, blue: 1))
         case "waiting": return ("Needs input", Color(red: 1, green: 0.8, blue: 0.49))

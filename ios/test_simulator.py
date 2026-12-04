@@ -3,6 +3,7 @@
 import argparse
 import os
 from pathlib import Path
+from types import SimpleNamespace
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ PERSONAL = ("22222222-2222-4222-8222-222222222222", "741-900/$1", "$1:@2", "Pers
 TARGET = "/tmux/741-900/" + PERSONAL[2]
 COMPLETE = "Fixture hop then dictate complete."
 FIRST_APP = "/apps/org.example.Notes"
+CHAT = "cafecafe-1111-4111-8111-0123456789ab"
 
 
 class FixtureDeck:
@@ -30,6 +32,12 @@ class FixtureDeck:
         self.actions = []
         self.selections = set()
         self.app_taps = 0
+        self.codex = SimpleNamespace(snapshot=self.chat_states)
+
+    def chat_states(self, wanted):
+        assert wanted == {CHAT}
+        with self.lock:
+            return {CHAT: "idle" if self.actions else "busy"}
 
     def mac_target(self, path, listing=False):
         assert path == "/apps" and listing

@@ -12,11 +12,11 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import NamedTuple
 
 if __package__:
-    from . import claude_activity, conversations, slack_targets
+    from . import claude_activity, codex_activity, conversations, slack_targets
     from .dictation import Dictation
     from .iterm_focus import ItermFocus, ScriptWorker
 else:
-    import claude_activity, conversations, slack_targets
+    import claude_activity, codex_activity, conversations, slack_targets
     from dictation import Dictation
     from iterm_focus import ItermFocus, ScriptWorker
 
@@ -80,6 +80,7 @@ class Deck:
         self.focus = ItermFocus(ITERM_SCRIPT)
         self.mac_apps = ScriptWorker(Path(__file__).with_name("mac_apps.js"))
         self.claude = claude_activity.ClaudeActivity()
+        self.codex = codex_activity.CodexActivity()
         self.dictation = Dictation(
             lambda verb: run("open", "-g", "-b", "com.superduper.superwhisper", "superwhisper://record/" + verb),
             lambda op: self.mac_apps.call({"op": op}),
@@ -448,7 +449,11 @@ class Handler(BaseHTTPRequestHandler):
                         self.server.deck.action(self.path, source, session)
                 self.reply(200, response)
             elif self.path == "/state":
-                self.reply(200, self.server.deck.state(source, session))
+                wanted = codex_activity.watch_ids(self.headers.get_all("X-Bunny-Hop-Codex", []))
+                state = self.server.deck.state(source, session)
+                if wanted is None or wanted:
+                    state["codexActivity"] = self.server.deck.codex.snapshot(wanted)
+                self.reply(200, state)
             elif self.path == "/apps" or self.path.startswith("/apps/"):
                 self.reply(200, self.server.deck.mac_target(self.path, listing=True))
             elif (icon := re.fullmatch(r"/icons/([a-zA-Z0-9._-]{1,255})", self.path)):

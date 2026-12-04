@@ -39,6 +39,18 @@ class BridgeTest(unittest.TestCase):
             self.assertEqual(self.send("POST", "/slack/other")[0], 400)
             worker.assert_not_called()
 
+    def test_codex_status_requires_authentication_and_explicit_page_interest(self):
+        chat = "abcdefab-0123-4567-89ab-cdef12345678"
+        headers = {"X-Bunny-Hop-Codex": chat.upper()}
+        with patch.object(self.server.deck, "state", side_effect=lambda *args: {"windows": []}), \
+             patch.object(self.server.deck.codex, "snapshot", return_value={chat: "busy"}) as snapshot:
+            self.assertEqual(self.send("GET", "/state", "wrong", headers=headers)[0], 401)
+            self.assertNotIn("codexActivity", self.send("GET", "/state")[1])
+            self.assertEqual(self.send("GET", "/state", headers={"X-Bunny-Hop-Codex": "invalid"})[0], 400)
+            snapshot.assert_not_called()
+            self.assertEqual(self.send("GET", "/state", headers=headers)[1]["codexActivity"], {chat: "busy"})
+            snapshot.assert_called_once_with({chat})
+
     def test_tap_during_slow_refresh(self):
         reading, release = threading.Event(), threading.Event()
 
