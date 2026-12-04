@@ -18,14 +18,10 @@ In Play Console, open **Testing → Internal testing**, select a tester list con
 
 If the Mac menu still shows the sideloaded phone pairing, choose **Disconnect…**, then **Pair phone…** and scan the code using the Play copy.
 
-## Subsequent internal updates
+## Tagged internal updates
 
-Build the next version and upload it to the same track. Testers keep their opt-in, pairing and pages across Play updates.
+Increment Android’s version code and the last part of the version name. Add tester-facing release notes to `android/play/notes/VERSION.txt` in the same commit, in English, up to 500 characters. Push the change to `main` and wait for CI. Tag that commit with the Android version, for example `android-v0.0.16`, and push the tag.
 
-For uploads from the release Mac, install fastlane, enable the Google Play Developer API for the publishing project, and grant the publisher **Release apps to testing tracks** for bunnyhop in Play Console. Pass its Google credentials file to the command below. An external-account credentials file can use Workload Identity Federation. Keep all credentials outside the checkout.
+Android CI validates the tag and release notes, builds the bundle, and runs its emulator tests. The `play-internal` environment signs the tested bundle and publishes it with those notes to Google Play’s internal track. A push to `main` runs tests only. A rerun of an already published version checks the notes and keeps the existing release.
 
-```sh
-python3 android/play/sign_bundle.py publish-internal ~/Downloads/bunnyhop/bunnyhop-VERSION.aab --credentials /path/to/credentials.json
-```
-
-This command verifies the upload signature and publishes to the internal track. Google Play delivers the update to opted-in accounts. [Google Play internal testing](https://support.google.com/googleplay/android-developer/answer/9845334?hl=en) · [Google Play API access](https://developers.google.com/android-publisher/getting_started)
+The environment uses GitHub OIDC and an app-scoped Google Play testing publisher. It holds the Play upload keystore and its password as encrypted environment secrets. Google Play delivers updates to opted-in accounts. [Google Play internal testing](https://support.google.com/googleplay/android-developer/answer/9845334?hl=en)

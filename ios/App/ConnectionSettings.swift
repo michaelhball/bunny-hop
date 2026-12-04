@@ -54,11 +54,20 @@ struct ConnectionSettings: View {
                     }
                 }
                 if !problem.isEmpty { Section { Text(problem).foregroundColor(.orange) } }
+                Section {
+                    Picker("Dictate button", selection: $store.holdToDictate) {
+                        Text("Tap to start and finish").tag(false)
+                        Text("Hold to dictate").tag(true)
+                    }
+                    Toggle("Press Return after dictation", isOn: $store.sendDictation)
+                } header: { Text("Dictation") } footer: {
+                    Text("Uses Superwhisper’s Send shortcut on your Mac.")
+                }
                 Section("About") {
                     HStack { Text("Version"); Spacer(); Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "").foregroundColor(.secondary) }
                 }
             }
-            .navigationTitle(store.paired ? "Setup" : "Pair Mac")
+            .navigationTitle(store.paired ? "Settings" : "Pair Mac")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() }.disabled(pairing) } }
             .sheet(isPresented: $scanner) {

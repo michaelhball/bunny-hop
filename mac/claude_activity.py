@@ -8,11 +8,7 @@ from pathlib import Path
 from threading import Lock, Thread
 
 
-PRIORITY = {"idle": 1, "busy": 2, "waiting": 3}
-
-
-def most_urgent(states):
-    return max((state for state in states if state in PRIORITY), key=PRIORITY.get, default=None)
+STATES = {"idle", "busy", "waiting"}
 
 
 def terminal_activity():
@@ -31,21 +27,29 @@ def terminal_activity():
         return {}
     states = {s["pid"]: s["status"] for s in sessions if isinstance(s, dict)
               and s.get("kind") == "interactive" and type(s.get("pid")) is int and s["pid"] > 0
-              and isinstance(s.get("status"), str) and s["status"] in PRIORITY}
+              and not s.get("parentSessionId") and not s.get("agentId")
+              and isinstance(s.get("status"), str) and s["status"] in STATES}
     if not states:
         return {}
     processes = subprocess.check_output(
-        ["/bin/ps", "-p", ",".join(map(str, states)), "-o", "pid=,tty=,pgid=,tpgid=,stat="], **options)
-    terminals = {}
+        ["/bin/ps", "-p", ",".join(map(str, states)), "-o", "pid=,ppid=,tty=,pgid=,tpgid=,stat="], **options)
+    foreground_groups = {}
     for row in processes.splitlines():
         fields = row.split()
-        if len(fields) != 5:
+        if len(fields) != 6:
             continue
-        pid, tty, group, foreground, stat = fields
+        pid, parent, tty, group, foreground, stat = fields
         if group != foreground or stat.startswith(("T", "Z")) or tty in ("??", "?"):
             continue
-        terminal = "/dev/" + tty
-        terminals[terminal] = most_urgent((terminals.get(terminal), states.get(int(pid))))
+        foreground_groups.setdefault(("/dev/" + tty, int(group)), {})[int(pid)] = int(parent)
+    terminals = {}
+    for (tty, group), members in foreground_groups.items():
+        # A child agent can inherit the foreground job's tty and process group.
+        # The group leader, or the sole top-level interactive process in a wrapper, owns the prompt.
+        roots = [pid for pid, parent in members.items() if parent not in members]
+        owner = group if group in members else roots[0] if len(roots) == 1 else None
+        if owner in states:
+            terminals[tty] = states[owner]
     return terminals
 
 
@@ -79,7 +83,7 @@ class ClaudeActivity:
                 signature = (panes, registry_stamp())
                 if signature != self.signature or now >= self.refresh_by:
                     self.signature = signature
-                    self.refresh_by = now + 30
+                    self.refresh_by = now + (4 if "busy" in self.states.values() else 30)
                     self.updating = True
                     Thread(target=self._refresh, args=(panes,), daemon=True).start()
             return self.states if now - self.last_read < 40 else {}
@@ -95,4 +99,6 @@ class ClaudeActivity:
             with self.lock:
                 self.states = states
                 self.last_read = time.monotonic()
+                if "busy" in states.values():
+                    self.refresh_by = min(self.refresh_by, self.last_read + 4)
                 self.updating = False

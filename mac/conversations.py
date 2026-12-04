@@ -2,6 +2,8 @@
 import json
 import os
 import re
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 UUID = r"[\da-fA-F]{8}(?:-[\da-fA-F]{4}){3}-[\da-fA-F]{12}"
@@ -19,8 +21,7 @@ def chat_target(link):
     raise ValueError("Copy the link to an existing Codex or Claude chat on your Mac.")
 
 
-def recent_codex():
-    root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+def _index_names(root, wanted=None):
     names = {}
     try:
         with (root / "session_index.jsonl").open(encoding="utf-8") as rows:
@@ -33,8 +34,135 @@ def recent_codex():
                     continue
                 key, title = item.get("id"), item.get("thread_name")
                 if isinstance(key, str) and re.fullmatch(UUID, key) and isinstance(title, str) and title.strip():
-                    names[key] = (str(item.get("updated_at", "")), title)
+                    if wanted is None or key in wanted:
+                        names[key] = (str(item.get("updated_at", "")), title.strip()[:240])
     except FileNotFoundError:
         pass
-    return [{"id": key, "name": names[key][1]} for key in
-            sorted(names, key=lambda key: names[key][0], reverse=True)[:150]]
+    return names
+
+
+def _read_only(path):
+    return sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=0.25)
+
+
+SIDEBAR_KEYS = ("pinned-thread-ids", "pinned-project-ids", "local-projects", "thread-project-assignments",
+                "thread-project-membership-host-ids", "sidebar-project-thread-orders",
+                "app-server-project-id-by-legacy-project-id-by-host")
+
+
+def _sidebar(root):
+    database = root / ".codex-global-state.sqlite"
+    if not database.exists():
+        try:
+            settings = json.loads((root / ".codex-global-state.json").read_text())
+        except FileNotFoundError:
+            settings = {}
+        return settings, []
+    values, orders = {}, []
+    with closing(_read_only(database)) as db:
+        keys = ",".join("?" for _ in SIDEBAR_KEYS)
+        rows = db.execute(f"""SELECT scope, key, value FROM settings
+            WHERE (scope = 'global' AND key IN ({keys}))
+            OR (scope LIKE 'electron-owner-atoms:%' AND key = 'unified-sidebar-pinned-order-v1')""", SIDEBAR_KEYS)
+        for scope, key, raw in rows:
+            try:
+                value = json.loads(raw)
+            except (TypeError, ValueError):
+                continue
+            if scope == "global":
+                values[key] = value
+            elif isinstance(value, list):
+                orders.append(value)
+    return values, orders
+
+
+def _strings(value):
+    return [s for s in value if isinstance(s, str)] if isinstance(value, list) else []
+
+
+def _ordered_chats(rows, index, sidebar, orders, root):
+    thread_prefix, project_prefix = "codex:thread:local:", "codex:project:"
+    projects = sidebar.get("local-projects", {})
+    assignments = sidebar.get("thread-project-assignments", {})
+    hosts = sidebar.get("thread-project-membership-host-ids", {})
+    mappings = sidebar.get("app-server-project-id-by-legacy-project-id-by-host", {}).get("local:" + str(root), {})
+    aliases = {native: legacy for legacy, native in mappings.items() if isinstance(native, str)}
+    inside_orders = sidebar.get("sidebar-project-thread-orders", {})
+    chats, groups = {}, {}
+    direct = _strings(sidebar.get("pinned-thread-ids"))
+    for key, name, cwd, flagged, native_project in rows:
+        if not isinstance(key, str) or not re.fullmatch(UUID, key) or hosts.get(key, "local") != "local":
+            continue
+        if flagged and "pinned-thread-ids" not in sidebar:
+            direct.append(key)
+        assignment = assignments.get(key, {})
+        project = aliases.get(native_project, native_project)
+        if isinstance(assignment, dict) and assignment.get("projectKind") == "local":
+            project = assignment.get("projectId") or project
+        details = projects.get(project, {})
+        label = details.get("name") or (Path(cwd).name if cwd else "")
+        name = name or index.get(key, ("", ""))[1] or "Untitled chat"
+        chats[key] = {"id": key, "name": name[:240], "project": label[:128], "pinned": False}
+        if project:
+            groups.setdefault(project, []).append(key)
+
+    pinned_projects = _strings(sidebar.get("pinned-project-ids"))
+    roots = [thread_prefix + key for key in direct] + [project_prefix + key for key in pinned_projects]
+    # Some desktop versions retain an earlier mixed order after a pin moves to a project.
+    # An order must describe the current local pins before it may override their separate lists.
+    local = set(roots)
+    for order in orders:
+        items = [s for s in _strings(order) if s.startswith((thread_prefix, project_prefix))]
+        if len(items) == len(local) and set(items) == local:
+            roots = items
+            break
+    direct_set = set(direct)
+    result = []
+    for entry in roots:
+        if entry.startswith(thread_prefix):
+            key = entry[len(thread_prefix):]
+            if key in chats:
+                chat = chats.pop(key)
+                chat["pinned"] = True
+                result.append(chat)
+        else:
+            project = entry[len(project_prefix):]
+            custom = _strings(inside_orders.get(project, inside_orders.get(entry)))
+            rank = {key.removeprefix(thread_prefix): i for i, key in enumerate(custom)}
+            for key in sorted(groups.get(project, []), key=lambda k: rank.get(k, len(rank))):
+                if key in chats and key not in direct_set:
+                    chat = chats.pop(key)
+                    chat["pinnedProjectID"] = project
+                    result.append(chat)
+    return (result + list(chats.values()))[:2000]
+
+
+
+def recent_codex():
+    root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve()
+    databases = [(int(match[1]), path) for path in root.glob("state_*.sqlite")
+                 if (match := re.fullmatch(r"state_([0-9]+)\.sqlite", path.name))]
+    try:
+        sidebar, orders = _sidebar(root)
+        if databases:
+            with closing(_read_only(max(databases)[1])) as db:
+                columns = {row[1] for row in db.execute("PRAGMA table_info(threads)")}
+                recency = next((key for key in ("recency_at_ms", "updated_at_ms", "updated_at") if key in columns), "0")
+                name = "name" if "name" in columns else "NULL"
+                flagged = "is_pinned" if "is_pinned" in columns else "0"
+                project = "project_id" if "project_id" in columns else "NULL"
+                human = " AND (thread_source IS NULL OR thread_source = 'user')" if "thread_source" in columns else ""
+                # Only display metadata for root interactive chats. No rollout files or message columns.
+                rows = db.execute(f"""SELECT id, {name}, cwd, {flagged}, {project} FROM threads
+                    WHERE archived = 0 AND source IN ('cli', 'vscode'){human}
+                    ORDER BY {recency} DESC, id""").fetchall()
+            missing = {key for key, name, _, _, _ in rows if not name}
+            index = _index_names(root, missing) if missing else {}
+        else:
+            index = _index_names(root)
+            rows = [(key, title, "", False, None) for key, (_, title) in
+                    sorted(index.items(), key=lambda entry: entry[1][0], reverse=True)
+                    if title.casefold() != "guardian review"]
+    except (OSError, ValueError, sqlite3.Error) as error:
+        raise ValueError("Codex chat metadata is unavailable. Reopen Codex and refresh the list.") from error
+    return _ordered_chats(rows, index, sidebar, orders, root)

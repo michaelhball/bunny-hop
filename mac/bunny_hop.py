@@ -12,10 +12,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import NamedTuple
 
 if __package__:
-    from . import claude_activity, conversations
+    from . import claude_activity, conversations, slack_targets
+    from .dictation import Dictation
     from .iterm_focus import ItermFocus, ScriptWorker
 else:
-    import claude_activity, conversations
+    import claude_activity, conversations, slack_targets
+    from dictation import Dictation
     from iterm_focus import ItermFocus, ScriptWorker
 
 TARGET = re.compile(r"\$[0-9]+:@[0-9]+")
@@ -31,7 +33,7 @@ APPS = {"slack": "com.tinyspeck.slackmacgap", "codex": "com.openai.codex"}
 CLIENT_IDENTITY = "#{client_pid}/#{client_created}"
 CLIENT_FORMAT = "#{client_tty}\t#{session_id}:#{window_id}\t" + CLIENT_IDENTITY + "\t" + TMUX_SERVER
 WINDOW_FORMAT = "#{session_id}:#{window_id}\t#{session_name}\t#{window_index}\t#{window_name}\t#{pane_current_command}"
-PANE_TERMINALS = "#{P:#{pane_id}=#{pane_tty} }"
+ACTIVE_TERMINAL = "#{pane_id}=#{pane_tty}"
 
 
 def run(*args):
@@ -78,6 +80,10 @@ class Deck:
         self.focus = ItermFocus(ITERM_SCRIPT)
         self.mac_apps = ScriptWorker(Path(__file__).with_name("mac_apps.js"))
         self.claude = claude_activity.ClaudeActivity()
+        self.dictation = Dictation(
+            lambda verb: run("open", "-g", "-b", "com.superduper.superwhisper", "superwhisper://record/" + verb),
+            lambda op: self.mac_apps.call({"op": op}),
+        )
 
     def clients(self, expected_server=None, *, include_session_name=False):
         fmt = CLIENT_FORMAT + ("\t#{client_session}" if include_session_name else "")
@@ -175,14 +181,14 @@ class Deck:
         return self.focus.select(source, tab or {})
 
     def state(self, source=None, session=None):
-        response = {"windows": [], "notice": ""}
+        response = {"windows": [], "notice": "", "dictationControl": True}
         if session is not None:
             response["pinWindows"] = []
         try:
             # tmux executes both queries with a single connection to its server.
             rows = run("tmux", "list-clients", "-F", "client\t" + CLIENT_FORMAT, ";",
                        "list-windows", "-a", "-F", "\t".join(("window", WINDOW_FORMAT, TMUX_SERVER,
-                                                                PANE_TERMINALS))).split("\n")
+                                                                ACTIVE_TERMINAL))).split("\n")
             clients = self.parse_clients(row[7:] for row in rows if row.startswith("client\t"))
             if session is None:  # Older phones expect all windows when no source was set.
                 tty = self.source_tab(source, clients)["tty"] if source else self.choose_client(clients)
@@ -217,24 +223,22 @@ class Deck:
             fields = row[7:].split("\t")
             if len(fields) != 7:
                 continue
-            target, session, index, name, command, instance, pane_list = fields
+            target, session, index, name, command, instance, terminal = fields
             if sessions is not None and target.partition(":")[0] not in sessions:
                 continue
             item = dict(target=target, name=window_name(name), detail=f"{session}  ·  window {index}  ·  {command}",
                         active=target == active)
             if INSTANCE.fullmatch(instance):
                 item["pinRoute"] = f"/tmux/{instance}/{target}"
-                window_panes[target] = []
-                for entry in pane_list.split():
-                    pane, _, tty = entry.partition("=")
-                    if pane.startswith("%") and tty.startswith("/dev/"):
-                        identity = (instance, pane)
-                        terminals[tty] = identity
-                        window_panes[target].append(identity)
+                pane, _, tty = terminal.partition("=")
+                if pane.startswith("%") and tty.startswith("/dev/"):
+                    identity = (instance, pane)
+                    terminals[tty] = identity
+                    window_panes[target] = identity
             windows.append(item)
         activity = self.claude.snapshot(terminals)
         for item in windows:
-            status = claude_activity.most_urgent(activity.get(pane) for pane in window_panes.get(item["target"], ()))
+            status = activity.get(window_panes.get(item["target"]))
             if status:
                 item["claudeStatus"] = status
         return windows
@@ -332,8 +336,23 @@ class Deck:
         pinned = PINNED_WINDOW.fullmatch(path)
         if pinned:
             path = "/window/" + pinned[2]
-        if path == "/mic":
+        if path.startswith("/mic/"):
+            parts = path.split("/")
+            if len(parts) != 4 or not SESSION_ID.fullmatch(parts[2]) or parts[3] not in {"start", "start-send", "keep", "finish", "stop"}:
+                raise ValueError("Invalid dictation request")
+            self.dictation.command(parts[2].lower(), parts[3])
+        elif path == "/mic":
+            if self.dictation.owner:
+                raise ValueError("Finish the current recording first.")
             run("open", "-g", "superwhisper://record")
+        elif path == "/slack/todos":
+            self.mac_apps.call({"op": "slackTodos", "app": APPS["slack"]})
+        elif path.startswith("/slack/channel/"):
+            match = re.fullmatch(r"/slack/channel/(" + slack_targets.TEAM + ")/(" + slack_targets.CHANNEL + ")", path)
+            if not match:
+                raise ValueError("Invalid Slack channel")
+            self.mac_apps.call({"op": "chat", "app": APPS["slack"],
+                                "url": f"slack://channel?team={match[1]}&id={match[2]}"})
         elif path.startswith("/chat/"):
             parts = path.split("/")
             if len(parts) != 4 or parts[2] not in conversations.ROUTES or not SESSION_ID.fullmatch(parts[3]):
@@ -434,6 +453,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, self.server.deck.mac_target(self.path, listing=True))
             elif (icon := re.fullmatch(r"/icons/([a-zA-Z0-9._-]{1,255})", self.path)):
                 self.reply(200, self.server.deck.mac_apps.call({"op": "icon", "app": icon[1]}))
+            elif self.path in ("/slack/current", "/slack/clipboard"):
+                def current():
+                    return self.server.deck.mac_apps.call({"op": "slackLocation", "app": APPS["slack"]})
+                if self.path == "/slack/current":
+                    location = current()
+                    target = slack_targets.channel_link(location["url"], lambda: location["team"])
+                    target["name"] = location["name"]
+                else:
+                    target = slack_targets.channel_link(run("pbpaste"), lambda: current()["team"])
+                self.reply(200, target)
             elif self.path == "/chats/codex":
                 self.reply(200, {"items": conversations.recent_codex()})
             elif self.path == "/chats/clipboard":

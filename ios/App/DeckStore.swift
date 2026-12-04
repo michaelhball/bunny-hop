@@ -14,6 +14,59 @@ final class DeckStore: ObservableObject {
     @Published private(set) var connectionNotice = ""
     @Published var actionNotice = ""
 
+    @Published var holdToDictate: Bool {
+        didSet { defaults.set(holdToDictate, forKey: "holdToDictate"); abandonDictation() }
+    }
+    @Published var sendDictation: Bool {
+        didSet { defaults.set(sendDictation, forKey: "sendDictation") }
+    }
+    @Published private(set) var recording: String?
+    private var dictationControl = false
+    private var keepRecording: Task<Void, Never>?
+
+    func dictateTap() {
+        if recording != nil { finishDictation() }
+        else if !dictationControl && !holdToDictate && !sendDictation { tap("/mic") }
+        else { startDictation() }
+    }
+    func startDictation() {
+        guard active, connected, recording == nil else { return }
+        guard dictationControl else { actionNotice = "Update bunnyhop on your Mac to use dictation settings."; return }
+        let token = UUID().uuidString.lowercased()
+        recording = token
+        let verb = sendDictation ? "start-send" : "start"
+        enqueue("/mic/\(token)/\(verb)", source: nil, name: nil) { [weak self] result in
+            guard let self else { return }
+            if case .failure(let failure) = result {
+                if self.recording == token { self.clearRecording() }
+                if self.active { self.actionNotice = failure.localizedDescription }
+            } else if self.recording == token { self.scheduleKeep(token) }
+        }
+    }
+    private func scheduleKeep(_ token: String) {
+        keepRecording = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 3_500_000_000) } catch { return }
+            guard let self, self.recording == token, self.active else { return }
+            self.enqueue("/mic/\(token)/keep", source: nil, name: nil) { [weak self] result in
+                guard let self, self.recording == token else { return }
+                if case .failure(let problem) = result { self.clearRecording(); self.actionNotice = problem.localizedDescription }
+                else { self.scheduleKeep(token) }
+            }
+        }
+    }
+    private func clearRecording() { keepRecording?.cancel(); keepRecording = nil; recording = nil }
+    func finishDictation(submit: Bool = true) {
+        guard let token = recording else { return }
+        clearRecording()
+        tap("/mic/\(token)/" + (submit ? "finish" : "stop"))
+    }
+    private func abandonDictation() {
+        guard let token = recording else { return }
+        clearRecording()
+        if let mac { Task { _ = try? await mac.request("/mic/\(token)/stop", post: true) } }
+    }
+
+
     private let defaults: UserDefaults
     private let layoutKey = "dev.bunnyhop.deck.v1"
     private var mac: MacConnection?
@@ -31,6 +84,8 @@ final class DeckStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        holdToDictate = defaults.bool(forKey: "holdToDictate")
+        sendDictation = defaults.bool(forKey: "sendDictation")
         let data = defaults.data(forKey: layoutKey)
         var saved = data.flatMap { try? JSONDecoder().decode(DeckLayout.self, from: $0) } ?? DeckLayout()
         if !saved.pages.contains(where: { $0.id == saved.selected }) { saved.selected = saved.pages.first?.id }
@@ -86,6 +141,26 @@ final class DeckStore: ObservableObject {
         guard let i = layout.pages.firstIndex(where: { $0.id == id }) else { return }
         edit(&layout.pages[i]); persist()
     }
+    func movePage(_ from: UUID, to: UUID) {
+        guard from != to, let source = layout.pages.firstIndex(where: { $0.id == from }),
+              let destination = layout.pages.firstIndex(where: { $0.id == to }) else { return }
+        let page = layout.pages.remove(at: source)
+        layout.pages.insert(page, at: destination)
+        persist()
+    }
+
+    func moveButton(_ from: String, to: String, on id: UUID, visible: [String]) {
+        guard from != to, visible.contains(from), visible.contains(to) else { return }
+        changePage(id) { page in
+            var seen = Set<String>()
+            var order = ((page.buttonOrder ?? []) + visible).filter { seen.insert($0).inserted }
+            guard let source = order.firstIndex(of: from), let destination = order.firstIndex(of: to) else { return }
+            order.remove(at: source)
+            order.insert(from, at: destination)
+            page.buttonOrder = order
+        }
+    }
+
     func renamePage(_ id: UUID, to value: String) { changePage(id) { $0.name = value } }
     func setLive(_ id: UUID, _ live: Bool) {
         changePage(id) { $0.live = live }
@@ -126,6 +201,7 @@ final class DeckStore: ObservableObject {
         guard value != active else { return }
         active = value
         if !value {
+            abandonDictation()
             connected = false; commandEpoch += 1
             clearQueue()
         }
@@ -162,6 +238,7 @@ final class DeckStore: ObservableObject {
     }
     func forget() throws { try MacConnection.forget(); replace(nil) }
     private func replace(_ connection: MacConnection?) {
+        abandonDictation(); dictationControl = false
         connectionID += 1; commandEpoch += 1; mac = connection; host = connection?.host
         clearQueue()
         for load in iconLoads.values { load.cancel() }
@@ -188,7 +265,7 @@ final class DeckStore: ObservableObject {
                 } catch {
                     guard !Task.isCancelled, self.revision == version else { return }
                     if (error as? MacHTTPError)?.status == 401 { self.revoked(); return }
-                    self.connected = false
+                    self.abandonDictation(); self.connected = false
                     self.connectionNotice = self.connectionMessage(error)
                     if self.nextDiscovery <= Date(), !(error is MacHTTPError) {
                         self.nextDiscovery = Date().addingTimeInterval(30)
@@ -223,6 +300,7 @@ final class DeckStore: ObservableObject {
         return try decodePayload(DeckSnapshot.self, response)
     }
     private func apply(_ state: DeckSnapshot) {
+        dictationControl = state.dictationControl == true
         if !connected { connected = true }
         if !connectionNotice.isEmpty { connectionNotice = "" }
         let names = state.pinWindows?.map { ($0.pinRoute, $0.name) } ?? state.windows.compactMap { w in w.pinRoute.map { ($0, w.name) } }

@@ -72,6 +72,16 @@ def verify_grid_add(*tiles):
     raise AssertionError("The add button is missing from the scrolling tile grid")
 
 
+def center(label):
+    l, t, r, b = map(int, re.findall(r"\d+", wait_for_text(label).get("bounds")))
+    return (l+r)//2, (t+b)//2
+
+
+def drag(source, destination):
+    points = [*center(source), *center(destination)]
+    adb("shell", "input", "draganddrop", *map(str, points), "600")
+
+
 def pin_tmux_window(window, session=None):
     tap("Add a button")
     tap("tmux window")
@@ -194,7 +204,7 @@ def run():
             pins = [{k: row[k] for k in ("pinRoute", "name", "claudeStatus") if k in row} for row in [*windows, play]]
             if selected not in keys or not selected:
                 return {"windows": [], "pinWindows": pins, "needsTmuxClient": True, "notice": "Choose a tmux session."}
-            return {"windows": windows if selected == work_key else [play], "pinWindows": pins,
+            return {"dictationControl": True, "windows": windows if selected == work_key else [play], "pinWindows": pins,
                     "sessionKey": selected, "notice": ""}
         deck.state.side_effect = state
         deck.action_lock = threading.Lock()
@@ -282,7 +292,23 @@ def run():
                 assert server.reused_state_socket.wait(12), "Authenticated polls opened separate TLS connections"
                 version, cipher = server.negotiated
                 assert version == "TLSv1.3", version
-                tap("Setup")
+                tap("Settings")
+                tap("Hold to dictate")
+                tap("Press Return after dictation")
+                tap("Done")
+                mic = "Hold to dictate · record on the Mac"
+                tap(mic, hold=True)
+                wait_for_text(mic)
+                for _ in range(20):
+                    commands = [c.args[0] for c in deck.action.call_args_list if c.args[0].startswith("/mic/")]
+                    if len(commands) >= 2: break
+                    time.sleep(.1)
+                assert [s.rsplit("/", 1)[-1] for s in commands] == ["start-send", "finish"], commands
+                assert commands[0].rsplit("/", 1)[0] == commands[1].rsplit("/", 1)[0]
+                deck.action.reset_mock()
+                tap("Settings")
+                tap("Tap to start and finish")
+                tap("Press Return after dictation")
                 wait_for_text("Connection details")
                 setup_labels = [node.get("text") for node in current_tree().iter("node")]
                 assert "Choose tmux tab" not in setup_labels and "Choose tmux session" not in setup_labels
@@ -346,6 +372,11 @@ def run():
                 tap("Pin whole app")
                 wait_for_text("Notes, Mac app")
                 verify_grid_add("Notes, Mac app", "First, work · window 0", "Research, work · window 1")
+                drag("Research, work · window 1", "Notes, Mac app")
+                relaunch()
+                wait_for_text("Connected to Mac")
+                notes_xy, research_xy = center("Notes, Mac app"), center("Research, work · window 1")
+                assert (research_xy[1], research_xy[0]) < (notes_xy[1], notes_xy[0])
                 closed = "This app is closed. Open it on your Mac to use this button."
                 deck.action.side_effect = ValueError(closed)
                 tap("Notes, Mac app")
@@ -360,6 +391,10 @@ def run():
                 tap("Blank page")
                 save_text("", "Work")
                 verify_grid_add()
+                drag("Work", "tmux")
+                relaunch()
+                assert wait_for_text("Work").get("selected") == "true"
+                assert center("Work")[0] < center("tmux")[0]
                 pin_tmux_window("Research · work · window 1")
                 tap("Research, tmux window")
                 tap("Research, tmux window", hold=True)

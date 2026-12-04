@@ -26,6 +26,7 @@ struct DeckPin: Codable, Identifiable, Equatable {
         case "apps" where parts.count >= 2: return String(parts[1])
         case "chat" where parts.count == 3:
             return parts[1] == "codex" ? "com.openai.codex" : "com.anthropic.claudefordesktop"
+        case "slack": return "com.tinyspeck.slackmacgap"
         case "tab": return "com.googlecode.iterm2"
         default: return nil
         }
@@ -38,6 +39,29 @@ struct DeckPage: Codable, Identifiable, Equatable {
     var live: Bool
     var source = TmuxSource()
     var pins: [DeckPin] = []
+    // Missing on existing layouts until a button is moved.
+    var buttonOrder: [String]?
+
+    func buttons(liveWindows: [LiveWindow]) -> [DeckButton] {
+        let pinned = Set(pins.map(\.route))
+        let buttons = pins.map(DeckButton.pin) + liveWindows.filter { !pinned.contains($0.id) }.map(DeckButton.window)
+        guard let buttonOrder, !buttonOrder.isEmpty else { return buttons }
+        var remaining = Dictionary(buttons.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return buttonOrder.compactMap { remaining.removeValue(forKey: $0) }
+            + buttons.compactMap { remaining.removeValue(forKey: $0.id) }
+    }
+}
+
+enum DeckButton: Identifiable {
+    case pin(DeckPin)
+    case window(LiveWindow)
+
+    var id: String {
+        switch self {
+        case .pin(let pin): return pin.route
+        case .window(let window): return window.id
+        }
+    }
 }
 
 struct DeckLayout: Codable, Equatable {
@@ -75,6 +99,7 @@ struct DeckSnapshot: Decodable, Equatable {
     var pinWindows: [PinWindow]?
     var notice: String?
     var needsTmuxClient: Bool?
+    var dictationControl: Bool?
     var sessionKey: String?
 
     var chooseSource: Bool {
@@ -85,6 +110,9 @@ struct DeckSnapshot: Decodable, Equatable {
 struct MacEntry: Decodable, Identifiable, Hashable {
     let id: String
     let name: String
+    var project: String? = nil
+    var pinned: Bool? = nil
+    var pinnedProjectID: String? = nil
     let running: Bool?
     let location: String?
     let tmux: Bool?

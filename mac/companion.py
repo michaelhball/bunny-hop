@@ -229,6 +229,8 @@ def main():
                         emit(networks=pairing_networks(devices, fingerprint))
                     elif command.strip() == "revoke":
                         devices.revoke()
+                        with deck.action_lock:
+                            deck.dictation.close()
                         emit(ready=True, **devices.status())
                     elif command.strip() == "status":
                         emit(ready=True, **devices.status())
@@ -244,6 +246,7 @@ def main():
                     emit(error=str(exc))
         finally:
             server.shutdown()
+            deck.dictation.close()
             deck.focus.close()
             deck.mac_apps.close()
 

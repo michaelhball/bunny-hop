@@ -22,6 +22,30 @@ final class DeckStoreTests: XCTestCase {
     }
 
     @MainActor
+    func testOrderAndDictationSettingsSurviveRelaunch() throws {
+        let suite = "bunnyhop-order-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = DeckStore(defaults: defaults)
+        store.addPage("Work", live: true)
+        let work = try XCTUnwrap(store.page?.id)
+        store.addPage("Home", live: false)
+        let home = try XCTUnwrap(store.page?.id)
+        store.movePage(home, to: work)
+        store.addPin(DeckPin(name: "Finder", kind: "app", route: "/apps/Finder"), to: work)
+        let window = try decodePayload(LiveWindow.self, ["target": "$1:@2", "name": "Build", "detail": "", "active": false, "pinRoute": "/tmux/1-2/$1:@2"])
+        store.moveButton(window.id, to: "/apps/Finder", on: work, visible: ["/apps/Finder", window.id])
+        store.holdToDictate = true; store.sendDictation = true
+        let reopened = DeckStore(defaults: defaults)
+        XCTAssertEqual(reopened.layout.pages.map(\.id), [home, work])
+        XCTAssertEqual(reopened.page?.id, home)
+        let page = try XCTUnwrap(reopened.layout.pages.last)
+        XCTAssertEqual(page.buttons(liveWindows: []).map(\.id), ["/apps/Finder"])
+        XCTAssertEqual(page.buttons(liveWindows: [window]).map(\.id), [window.id, "/apps/Finder"])
+        XCTAssertTrue(reopened.holdToDictate && reopened.sendDictation)
+    }
+
+    @MainActor
     func testIndependentPagesAndPinSourcesSurviveRelaunch() throws {
         let suite = "bunny-hop-tests-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -113,10 +113,10 @@ function focusWindow(owner, target) {
     if (browsers.has(owner.bundle) && owner.id === owner.bundle) {
         const prefix = "browser_" + owner.instance + "_";
         if (!target.startsWith(prefix) || !/^\d+$/.test(target.slice(prefix.length)))
-            throw Error("This browser window has closed. Pin its replacement in Setup.");
+            throw Error("This browser window has closed. Pin its replacement in Settings.");
         const browser = Application(owner.bundle);
         const w = browser.windows.byId(Number(target.slice(prefix.length)));
-        if (!w.exists()) throw Error("This browser window has closed. Pin its replacement in Setup.");
+        if (!w.exists()) throw Error("This browser window has closed. Pin its replacement in Settings.");
         // Activate first so a window on the old Space cannot replace the
         // requested one when macOS brings the app forward.
         browser.activate();
@@ -130,7 +130,7 @@ function focusWindow(owner, target) {
     }
     const entry = (axWindows.get(owner.instance) || []).find(item => item.id === target);
     if (!entry || !readAX(entry.window, "AXRole"))
-        throw Error("This window is unavailable. Pin it again in Setup.");
+        throw Error("This window is unavailable. Pin it again in Settings.");
     const minimized = readAX(entry.window, "AXMinimized");
     if (minimized && ObjC.unwrap(minimized)) {
         if (Number($.AXUIElementSetAttributeValue(entry.window, $("AXMinimized"), $.kCFBooleanFalse)) !== 0)
@@ -141,11 +141,98 @@ function focusWindow(owner, target) {
         throw Error("This app does not allow macOS to raise that window.");
 }
 
+let dictationTarget = null;
+
+function sendTarget() {
+    if (!$.AXIsProcessTrusted()) throw Error("Allow bunnyhop in Mac Accessibility settings to send dictation.");
+    const preferences = $.NSUserDefaults.alloc.initWithSuiteName($("com.superduper.superwhisper"));
+    const raw = preferences.stringForKey($("KeyboardShortcuts_sendDictation"));
+    let binding;
+    try { binding = JSON.parse(text(raw)); } catch (_) {}
+    if (!binding || binding.carbonKeyCode !== 80 || binding.carbonModifiers !== 6912 ||
+        binding.doubleTap || binding.tripleTap || (binding.mouseButtonNumbers || []).length ||
+        (binding.modifierKeyCodes || []).some(key => ![59, 58, 56, 55].includes(key))) {
+        throw Error("In Superwhisper → Shortcuts, set Send to Control–Option–Shift–Command–F19.");
+    }
+    $.CFRunLoopRunInMode($.kCFRunLoopDefaultMode, 0, false);
+    const front = $.NSWorkspace.sharedWorkspace.frontmostApplication;
+    const app = front.processIdentifier ? $.AXUIElementCreateApplication(front.processIdentifier) : null;
+    if (app) $.AXUIElementSetMessagingTimeout(app, 0.6);
+    const window = app && readAX(app, "AXFocusedWindow");
+    const field = app && readAX(app, "AXFocusedUIElement");
+    if (!window) throw Error("Focus the Mac window where you want to send your dictation.");
+    return {window, field};
+}
+
+function dictationShortcut(op) {
+    const current = sendTarget();
+    if (op === "prepareSend") {
+        dictationTarget = current;
+        return {};
+    }
+    const original = dictationTarget;
+    dictationTarget = null;
+    if (!original || !$.CFEqual(original.window, current.window) ||
+        (original.field && (!current.field || !$.CFEqual(original.field, current.field)))) {
+        throw Error("The focused Mac window or field changed. Automatic Return was skipped.");
+    }
+    // Send is Superwhisper's native finish-and-submit command. It owns the paste and Return timing.
+    const source = $.CGEventSourceCreate(1);
+    const mods = [[59, 1 << 18], [58, 1 << 19], [56, 1 << 17], [55, 1 << 20]];
+    let flags = 0;
+    function post(key, down, modifier) {
+        const event = $.CGEventCreateKeyboardEvent(source, key, down);
+        if (modifier) $.CGEventSetType(event, 12); // kCGEventFlagsChanged
+        $.CGEventSetFlags(event, flags);
+        $.CGEventPost(0, event);
+    }
+    for (const [key, mask] of mods) { flags |= mask; post(key, true, true); }
+    post(80, true, false);
+    post(80, false, false);
+    for (const [key, mask] of mods.reverse()) { flags &= ~mask; post(key, false, true); }
+    return {};
+}
+
+function slackNavigation(owner, todos) {
+    if (!$.AXIsProcessTrusted()) throw Error("Allow bunnyhop in Mac Accessibility settings to use Slack navigation.");
+    const app = $.AXUIElementCreateApplication(owner.pid);
+    $.AXUIElementSetMessagingTimeout(app, 0.6);
+    const window = readAX(app, "AXFocusedWindow") || readAX(app, "AXMainWindow");
+    if (!window) throw Error("Open a Slack workspace window first.");
+    const queue = [window];
+    const skip = new Set(["AXTextArea", "AXTextField", "AXSecureTextField", "AXStaticText", "AXList", "AXTable", "AXRow", "AXCell"]);
+    for (let i = 0; i < queue.length && i < 1400; i++) {
+        const node = queue[i], role = text(readAX(node, "AXRole"));
+        if (skip.has(role)) continue;
+        if (!todos && role === "AXWebArea") {
+            const url = readAX(node, "AXURL");
+            const address = url && text(url.absoluteString);
+            const team = address && /^https:\/\/app\.slack\.com\/client\/(T[A-Z0-9]{2,31})(?:\/|$)/.exec(address);
+            if (team) {
+                const channel = /^https:\/\/app\.slack\.com\/client\/T[A-Z0-9]+\/([CG][A-Z0-9]{2,31})(?:[/?#]|$)/.exec(address);
+                const title = text(readAX(window, "AXTitle")).match(/^(.{1,100}) \(Channel\)/i);
+                return {team: team[1], url: channel ? "slack://channel?team=" + team[1] + "&id=" + channel[1] : "",
+                        name: channel && title ? title[1] : "Slack channel"};
+            }
+        }
+        if (todos && ["AXRadioButton", "AXTab", "AXButton"].includes(role) &&
+            ["AXTitle","AXDescription"].some(key => /^to[-‑ ]?dos$/i.test(text(readAX(node, key))))) {
+            activate(owner);
+            if (Number($.AXUIElementPerformAction(node, $("AXPress"))) !== 0) throw Error("Slack couldn’t open To-dos.");
+            return {};
+        }
+        const children = readAX(node, "AXChildren");
+        if (children) for (let j = 0; j < children.count && queue.length < 1800; j++) queue.push(children.objectAtIndex(j));
+    }
+    throw Error(todos ? "Show To-dos in Slack’s navigation bar, then tap again." : "Open your workspace in the Mac Slack app first.");
+}
+
 function handleRequest(request) {
+    if (request.op === "prepareSend" || request.op === "dictationSend") return dictationShortcut(request.op);
     // Most pins identify one bundle. Leave full enumeration and AX cache cleanup
     // to discovery; process-specific pins still resolve against the full list.
     const byBundle = request.app && !request.app.startsWith("process_") &&
-        ["focus", "chat", "icon"].includes(request.op);
+        ["focus", "chat", "icon", "slackTodos", "slackLocation"].includes(request.op);
     const apps = runningApps(byBundle ? request.app : null);
     if (!byBundle) {
         const live = new Set(apps.map(app => app.instance));
@@ -157,6 +244,7 @@ function handleRequest(request) {
     const owner = request.app ? apps.find(app => app.id === request.app) : apps.find(app => app.name === request.name);
     if (request.op === "icon") return appIcon(owner, request.app);
     if (!owner) throw Error("This app is closed. Open it on your Mac to use this button.");
+    if (request.op === "slackTodos" || request.op === "slackLocation") return slackNavigation(owner, request.op === "slackTodos");
     if (request.op === "chat") { openChat(owner, request.url); return {}; }
     if (request.op === "windows") return {items: windowList(owner)};
     if (request.op === "focus") {

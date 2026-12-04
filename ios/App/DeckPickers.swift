@@ -18,6 +18,7 @@ extension DeckStore {
 private struct RemoteList<Row: Identifiable, Content: View, Extra: View>: View {
     let title: String
     let empty: String
+    var filter: ([Row]) -> [Row] = { $0 }
     let load: () async throws -> [Row]
     @ViewBuilder let item: (Row) -> Content
     @ViewBuilder let extra: () -> Extra
@@ -30,8 +31,8 @@ private struct RemoteList<Row: Identifiable, Content: View, Extra: View>: View {
         List {
             if loading && rows.isEmpty { ProgressView("Loading…") }
             if !problem.isEmpty { Text(problem).foregroundColor(.orange) }
-            if !loading && rows.isEmpty && problem.isEmpty { Text(empty).foregroundColor(.secondary) }
-            ForEach(rows) { row in item(row) }
+            if !loading && filter(rows).isEmpty && problem.isEmpty { Text(empty).foregroundColor(.secondary) }
+            ForEach(filter(rows)) { row in item(row) }
             extra()
         }
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
@@ -154,6 +155,7 @@ private struct MacAppTargets: View {
     let edit: (DraftPin) -> Void
     @State private var problem = ""
     @State private var readingLink = false
+    @State private var chatSearch = ""
     private var route: String { "/apps/" + app.id }
     private var chatKind: String? {
         if app.id == "com.openai.codex" { return "codex" }
@@ -179,19 +181,56 @@ private struct MacAppTargets: View {
                     }
                 }, extra: { EmptyView() })
             } label: { Text("Choose a window") }
+            if app.id == "com.tinyspeck.slackmacgap" {
+                Button("Pin To-dos") { add(DeckPin(name: "To-dos", kind: "Slack", route: "/slack/todos")) }
+                Button("Pin current channel") { slackChannel("/slack/current") }
+                Button("Use a copied channel link") { slackChannel("/slack/clipboard") }
+                if !problem.isEmpty { Text(problem).foregroundColor(.orange) }
+            }
             if let kind = chatKind {
                 if kind == "codex" {
                     NavigationLink {
-                        RemoteList(title: "Codex chats", empty: "No recent Codex chats were found.", load: {
+                        RemoteList(title: "Codex chats", empty: chatSearch.isEmpty ? "No Codex chats found." : "No matching chats.",
+                                   filter: { (rows: [MacEntry]) in rows.filter { chat in
+                                       chatSearch.isEmpty || chat.name.localizedCaseInsensitiveContains(chatSearch)
+                                           || (chat.project ?? "").localizedCaseInsensitiveContains(chatSearch)
+                                   } }, load: {
                             try await store.entries("/chats/codex").filter { UUID(uuidString: $0.id) != nil }
                         }, item: { chat in
-                            Button(chat.name) { add(DeckPin(name: chat.name, kind: "Codex chat", route: "/chat/codex/" + chat.id)) }
-                        }, extra: { clipboard(kind) })
-                    } label: { Text("Choose a chat") }
+                            Button { add(DeckPin(name: chat.name, kind: "Codex chat", route: "/chat/codex/" + chat.id)) } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    if chat.pinnedProjectID != nil, let project = chat.project {
+                                        Label(project, systemImage: "folder").font(.caption).foregroundColor(.secondary)
+                                    }
+                                    HStack {
+                                        if chat.pinned == true { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
+                                        Text(chat.name).foregroundColor(.primary)
+                                    }
+                                    if chat.pinnedProjectID == nil, let project = chat.project, !project.isEmpty {
+                                        Text(project).font(.footnote).foregroundColor(.secondary)
+                                    }
+                                }
+                            }
+                        }, extra: { EmptyView() })
+                        .searchable(text: $chatSearch, prompt: "Chat or project")
+                    } label: { Text("Choose a Codex chat") }
                 } else { clipboard(kind) }
             }
         }
         .navigationTitle(app.name).navigationBarTitleDisplayMode(.inline)
+    }
+    private func slackChannel(_ path: String) {
+        guard !readingLink else { return }; readingLink = true; problem = ""
+        Task {
+            defer { readingLink = false }
+            do {
+                let result = try await store.request(path)
+                guard let route = result["route"] as? String,
+                      route.range(of: #"^/slack/channel/T[A-Z0-9]{2,31}/[CG][A-Z0-9]{2,31}$"#, options: .regularExpression) != nil
+                else { throw DeckFailure("Open a channel in Slack and try again.") }
+                edit(DraftPin(initial: result["name"] as? String ?? "Slack channel", kind: "Slack channel", route: route))
+            } catch { problem = error.localizedDescription }
+        }
     }
     private func clipboard(_ kind: String) -> some View {
         Section {

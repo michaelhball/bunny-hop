@@ -14,6 +14,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
+import android.view.DragEvent
+import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -144,7 +147,7 @@ class DeckActivity : Activity() {
             }, null)
             setPadding(0, 0, 0, 0)
         }
-        setup = button(if (mac == null) "Pair Mac" else "Setup") { if (mac == null) pairingMenu() else openSetup() }
+        setup = button(if (mac == null) "Pair Mac" else "Settings") { if (mac == null) pairingMenu() else openSettings() }
         header.addView(setup); root.addView(header)
         statusRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; visibility = View.GONE }
         status = label("", 14, muted)
@@ -182,8 +185,8 @@ class DeckActivity : Activity() {
                 layoutPageTiles()
             }
         }
-        dictate = button("Dictate", pink) { action("/mic") }
-        dictate.contentDescription = "Dictate · toggle the Mac microphone"
+        dictate = button("Dictate", pink, ::dictateClick)
+        configureDictate()
         root.addView(dictate, params(-1, dp(60)))
         showPage(state?.getInt("page") ?: prefs.getInt("currentPage", 0))
         controls(false)
@@ -212,7 +215,7 @@ class DeckActivity : Activity() {
         for (i in 0 until deck.count) {
             val tab = button(deck.title(i), if (i == page) pink else card) { showPage(i) }
             tab.isSelected = i == page
-            tab.setOnLongClickListener { editPage(i); true }
+            reorderable(tab, { DragItem.Tab(i) }) { editPage(i) }
             nav.addView(tab, params(-2, dp(46)).apply { rightMargin = dp(6) })
             if (i == page) navScroll.post { navScroll.smoothScrollTo(tab.left - dp(6), 0) }
         }
@@ -488,10 +491,10 @@ class DeckActivity : Activity() {
         var pinRoute = ""
             private set
         private var name = ""
-        private fun route() = pinRoute.ifEmpty { "/window/$target" }
+        fun route() = pinRoute.ifEmpty { "/window/$target" }
         init {
             setOnClickListener { action(route()) }
-            setOnLongClickListener { renameWindow(route(), name); true }
+            reorderable(this, { DragItem.Hop(page, route()) }) { renameWindow(route(), name) }
         }
         fun update(window: JSONObject) {
             pinRoute = window.string("pinRoute")
@@ -513,10 +516,16 @@ class DeckActivity : Activity() {
                     if (entry.optBoolean("firstHop")) tryFirstHop(entry)
                     else action(route, targetSource = pinSource(entry))
                 }
-                setOnLongClickListener { editPin(index); true }
-                isEnabled = connected
+                reorderable(this, { DragItem.Hop(page, route) }) { editPin(index) }
+                alpha = if (connected) 1f else .65f
             }
-            val app = if (route.startsWith("/apps/")) route.removePrefix("/apps/").substringBefore('/') else ""
+            val app = when {
+                route.startsWith("/apps/") -> route.removePrefix("/apps/").substringBefore('/')
+                route.startsWith("/slack/") -> "com.tinyspeck.slackmacgap"
+                route.startsWith("/chat/codex/") -> "com.openai.codex"
+                route.startsWith("/chat/claude/") -> "com.anthropic.claudefordesktop"
+                else -> ""
+            }
             if (tile is TmuxTile) {
                 tile.bind(name, kind)
                 pinnedWindows[route] = tile
@@ -564,13 +573,109 @@ class DeckActivity : Activity() {
     }
 
     private fun layoutPageTiles() {
-        if (page < 0) { grid.removeAllViews(); return }
-        val tiles = buildList<View> {
-            addAll(pinTiles)
-            if (deck.live(page)) addAll(windowTiles.values.filter { it.pinRoute !in pinnedWindows })
-            add(addButton)
+        if (page < 0) { visibleRoutes = emptyList(); grid.removeAllViews(); return }
+        val tiles = linkedMapOf<String, View>()
+        deck.pins(page).objects().zip(pinTiles).forEach { (entry, tile) -> tiles[entry.string("route")] = tile }
+        if (deck.live(page)) windowTiles.values.forEach { tiles.putIfAbsent(it.route(), it) }
+        visibleRoutes = deck.orderedButtons(page, tiles.keys)
+        layoutTiles(grid, visibleRoutes.mapNotNull(tiles::get) + addButton)
+    }
+
+    private var visibleRoutes = emptyList<String>()
+    private sealed interface DragItem {
+        data class Tab(val index: Int) : DragItem
+        data class Hop(val owner: Int, val route: String) : DragItem
+    }
+
+    private fun move(from: DragItem, to: DragItem) {
+        if (from == to) return
+        when {
+            from is DragItem.Tab && to is DragItem.Tab -> {
+                page = deck.movePage(from.index, to.index, page)
+                showPage(page)
+            }
+            from is DragItem.Hop && to is DragItem.Hop && from.owner == page && to.owner == page -> {
+                deck.moveButton(page, from.route, to.route, visibleRoutes)
+                layoutPageTiles()
+            }
         }
-        layoutTiles(grid, tiles)
+    }
+
+    private fun neighbour(item: DragItem, offset: Int): DragItem? = when (item) {
+        is DragItem.Tab -> (item.index + offset).takeIf { it in 0 until deck.count }?.let { DragItem.Tab(it) }
+        is DragItem.Hop -> visibleRoutes.indexOf(item.route).takeIf { item.owner == page && it >= 0 }
+            ?.let { visibleRoutes.getOrNull(it + offset) }?.let { DragItem.Hop(page, it) }
+    }
+
+    @Suppress("ClickableViewAccessibility")
+    private fun reorderable(view: View, item: () -> DragItem, edit: () -> Unit) {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var touching = false
+        var held = false
+        var x = 0f
+        var y = 0f
+        view.setOnLongClickListener {
+            if (touching) {
+                held = true
+                view.parent?.requestDisallowInterceptTouchEvent(true)
+            } else edit()
+            true
+        }
+        view.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { touching = true; held = false; x = event.rawX; y = event.rawY }
+                MotionEvent.ACTION_MOVE -> if (held && (abs(event.rawX - x) > slop || abs(event.rawY - y) > slop)) {
+                    if (view.startDragAndDrop(null, View.DragShadowBuilder(view), item(), 0)) {
+                        held = false; touching = false; view.isPressed = false
+                        return@setOnTouchListener true
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    touching = false
+                    if (held) {
+                        held = false; view.isPressed = false
+                        view.parent?.requestDisallowInterceptTouchEvent(false)
+                        edit()
+                        return@setOnTouchListener true
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> { touching = false; held = false }
+            }
+            false
+        }
+        view.setOnDragListener { target, event ->
+            val from = event.localState as? DragItem ?: return@setOnDragListener false
+            val to = item()
+            if (!(from is DragItem.Tab && to is DragItem.Tab ||
+                  from is DragItem.Hop && to is DragItem.Hop && from.owner == to.owner)) return@setOnDragListener false
+            when (event.action) {
+                DragEvent.ACTION_DRAG_ENTERED -> if (from != to) { target.scaleX = .94f; target.scaleY = .94f }
+                DragEvent.ACTION_DRAG_EXITED, DragEvent.ACTION_DRAG_ENDED -> { target.scaleX = 1f; target.scaleY = 1f }
+                DragEvent.ACTION_DROP -> {
+                    target.scaleX = 1f; target.scaleY = 1f
+                    ui.post { move(from, to) }
+                }
+            }
+            true
+        }
+        view.accessibilityDelegate = object : View.AccessibilityDelegate() {
+            override fun onInitializeAccessibilityNodeInfo(host: View, info: AccessibilityNodeInfo) {
+                super.onInitializeAccessibilityNodeInfo(host, info)
+                if (neighbour(item(), -1) != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.move_earlier, "Move earlier"))
+                if (neighbour(item(), 1) != null) info.addAction(AccessibilityNodeInfo.AccessibilityAction(R.id.move_later, "Move later"))
+            }
+            override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean {
+                val offset = when (action) {
+                    R.id.move_earlier -> -1
+                    R.id.move_later -> 1
+                    else -> return super.performAccessibilityAction(host, action, args)
+                }
+                val from = item()
+                val to = neighbour(from, offset) ?: return false
+                move(from, to)
+                return true
+            }
+        }
     }
 
     private fun editPage(target: Int) {
@@ -741,22 +846,125 @@ class DeckActivity : Activity() {
             }
         }
     }
-    private fun openSetup() {
-        val choices = listOf("Pair Mac", "Connection details")
-        menu("Setup", choices) { index -> when (choices[index]) {
-            "Connection details" -> mac?.let { connection ->
-                AlertDialog.Builder(this).setTitle("Connection details")
-                    .setMessage("Mac address: ${connection.host}\n${connection.cipherSuite ?: "Waiting for a secure connection"}")
-                    .setPositiveButton("Done", null)
-                    .setNeutralButton("Change address…") { _, _ ->
-                        editor("Mac address", connection.host, "Address from bunnyhop Settings on Mac") { address, finish ->
-                            checkAddresses(connection, listOf(address), finish)
-                        }
-                    }.show()
-            }
-            else -> pairingMenu()
-        } }
+    private var dictationControl = false
+    private var recording: String? = null
+    private val holdToDictate get() = prefs.getBoolean("holdToDictate", false)
+    private val sendDictation get() = prefs.getBoolean("sendDictation", false)
+    private val keepRecording = object : Runnable {
+        override fun run() {
+            val token = recording ?: return
+            action("/mic/$token/keep", finished = { problem ->
+                if (token == recording) {
+                    if (problem == null) ui.postDelayed(this, 3500)
+                    else { clearRecording(); actionNotice = problem; notice(problem) }
+                }
+            })
+        }
     }
+    private fun updateDictate() {
+        dictate.text = when {
+            recording != null -> if (holdToDictate) "Release to finish" else "Finish dictation"
+            holdToDictate -> "Hold to dictate"
+            else -> "Dictate"
+        }
+        dictate.contentDescription = if (recording != null) "Finish Mac dictation" else
+            if (holdToDictate) "Hold to dictate · record on the Mac" else "Dictate · toggle the Mac microphone"
+    }
+    private fun clearRecording() {
+        ui.removeCallbacks(keepRecording)
+        recording = null
+        updateDictate()
+    }
+    private fun startDictation() {
+        if (!connected || recording != null) return
+        if (!dictationControl) {
+            actionNotice = "Update bunnyhop on your Mac to use dictation settings."
+            notice(actionNotice); return
+        }
+        val token = java.util.UUID.randomUUID().toString()
+        recording = token; updateDictate()
+        val verb = if (sendDictation) "start-send" else "start"
+        action("/mic/$token/$verb", finished = { failure ->
+            if (recording == token) {
+                if (failure == null) ui.postDelayed(keepRecording, 3500)
+                else clearRecording()
+            }
+            if (failure != null && visible) { actionNotice = failure; notice(failure) }
+        })
+    }
+    private fun finishDictation(submit: Boolean) {
+        val token = recording ?: return
+        clearRecording()
+        action("/mic/$token/" + if (submit) "finish" else "stop")
+    }
+    private fun abandonDictation() {
+        val token = recording ?: return
+        clearRecording()
+        val connection = mac ?: return
+        commands.execute { runCatching { connection.request("/mic/$token/stop", true) } }
+    }
+    private fun dictateClick() {
+        if (recording != null) finishDictation(true)
+        else if (!dictationControl && !holdToDictate && !sendDictation) action("/mic")
+        else startDictation()
+    }
+    @Suppress("ClickableViewAccessibility")
+    private fun configureDictate() {
+        updateDictate()
+        dictate.setOnTouchListener { view, event ->
+            if (!holdToDictate) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { view.isPressed = true; startDictation() }
+                MotionEvent.ACTION_UP -> {
+                    view.isPressed = false
+                    finishDictation(event.x >= 0 && event.y >= 0 && event.x < view.width && event.y < view.height)
+                }
+                MotionEvent.ACTION_CANCEL -> { view.isPressed = false; finishDictation(false) }
+            }
+            true
+        }
+    }
+    private fun openSettings() {
+        val body = column().apply { setPadding(dp(22), dp(12), dp(22), dp(8)) }
+        body.addView(label("Dictation", 16, muted))
+        val modes = RadioGroup(this)
+        for ((title, hold) in listOf("Tap to start and finish" to false, "Hold to dictate" to true)) {
+            val choice = RadioButton(this).apply {
+                id = View.generateViewId(); text = title
+                setOnClickListener {
+                    if (hold != holdToDictate) abandonDictation()
+                    prefs.edit().putBoolean("holdToDictate", hold).apply(); updateDictate()
+                }
+            }
+            modes.addView(choice)
+            if (hold == holdToDictate) modes.check(choice.id)
+        }
+        body.addView(modes)
+        body.addView(Switch(this).apply {
+            text = "Press Return after dictation"; minHeight = dp(48); isChecked = sendDictation
+            setOnCheckedChangeListener { _, checked -> prefs.edit().putBoolean("sendDictation", checked).apply() }
+        })
+        body.addView(label("Uses Superwhisper’s Send shortcut on your Mac.", 14, muted))
+        body.addView(label("Connection", 16, muted).apply { setPadding(0, dp(18), 0, dp(6)) })
+        val dialog = AlertDialog.Builder(this).setTitle("Settings")
+            .setView(ScrollView(this).apply { addView(body) }).setPositiveButton("Done", null).create()
+        body.addView(button("Pair Mac") { dialog.dismiss(); pairingMenu() })
+        if (mac != null) body.addView(button("Connection details") { dialog.dismiss(); connectionDetails() })
+        dialog.show()
+    }
+    private fun connectionDetails() {
+        val connection = mac ?: return
+        AlertDialog.Builder(this).setTitle("Connection details")
+            .setMessage("Mac address: ${connection.host}\n${connection.cipherSuite ?: "Waiting for a secure connection"}")
+            .setPositiveButton("Done", null)
+            .setNeutralButton("Change address…") { _, _ ->
+                editor("Mac address", connection.host, "Address from bunnyhop Settings on Mac") { address, finish ->
+                    checkAddresses(connection, listOf(address), finish)
+                }
+            }.show()
+    }
+
+
     private fun addMenu() {
         if (mac == null) { pairingMenu(); return }
         val target = page
@@ -835,7 +1043,9 @@ class DeckActivity : Activity() {
         val name = app.name
         val route = "/apps/$id"
         val choices = mutableListOf("Pin whole app", "Choose a window…")
-        if (id == "com.openai.codex" || id == "com.anthropic.claudefordesktop") choices.add("Choose a chat…")
+        if (id == "com.tinyspeck.slackmacgap") choices.addAll(listOf("Pin To-dos", "Pin current channel…", "Use a copied channel link…"))
+        if (id == "com.openai.codex") choices.add("Choose a Codex chat…")
+        if (id == "com.anthropic.claudefordesktop") choices.add("Choose a chat…")
         menu(name, choices) { i -> when (i) {
             0 -> add(target, name, "Mac app", route)
             1 -> load(route) { result ->
@@ -846,15 +1056,70 @@ class DeckActivity : Activity() {
                     input("Name this window", w.string("name")) { add(target, it, "$name window", "$route/" + w.string("id")) }
                 }
             }
-            else -> if (id == "com.openai.codex") load("/chats/codex") { result ->
-                val chats = result.getJSONArray("items").objects()
-                menu("Codex chats", chats.map { it.string("name") } + "Use a copied Codex chat link…") { k ->
-                    if (k == chats.size) copiedChat(target, "codex", name)
-                    else add(target, chats[k].string("name"), "Codex chat", "/chat/codex/" + chats[k].string("id"))
+            else -> when (id) {
+                "com.openai.codex" -> codexChats(target)
+                "com.tinyspeck.slackmacgap" -> when (i) {
+                    2 -> add(target, "To-dos", "Slack", "/slack/todos")
+                    else -> load(if (i == 3) "/slack/current" else "/slack/clipboard") { data ->
+                        input("Name this button", data.string("name")) { label -> add(target, label, "Slack channel", data.string("route")) }
+                    }
                 }
-            } else copiedChat(target, "claude", name)
+                else -> copiedChat(target, "claude", name)
+            }
         } }
     }
+
+    private fun codexChats(target: Int) = load("/chats/codex") { result ->
+        val chats = result.getJSONArray("items").objects()
+        val body = column().apply { setPadding(dp(18), 0, dp(18), 0) }
+        val search = SearchView(this).apply { isIconified = false; queryHint = "Chat or project" }
+        body.addView(search)
+        val list = ListView(this)
+        body.addView(list)
+        val empty = label("No matching chats", 16, muted)
+        body.addView(empty); list.emptyView = empty
+        var shown = chats
+        val adapter = object : BaseAdapter() {
+            override fun getCount() = shown.size
+            override fun getItem(position: Int) = shown[position]
+            override fun getItemId(position: Int) = position.toLong()
+            override fun getView(position: Int, recycled: View?, parent: android.view.ViewGroup): View {
+                val chat = getItem(position)
+                val group = chat.string("pinnedProjectID")
+                val project = chat.string("project")
+                return column().apply {
+                    setPadding(dp(6), dp(8), dp(6), dp(8))
+                    if (group.isNotEmpty() && shown.getOrNull(position - 1)?.string("pinnedProjectID") != group)
+                        addView(label(project, 14, muted).apply { setTypeface(typeface, Typeface.BOLD) })
+                    addView(label(chat.string("name"), 17).apply { if (group.isNotEmpty()) setPadding(dp(18), 0, 0, 0) })
+                    if (group.isEmpty()) {
+                        val detail = listOf(if (chat.optBoolean("pinned")) "Pinned" else "", project)
+                            .filter(String::isNotBlank).joinToString(" · ")
+                        if (detail.isNotEmpty()) addView(label(detail, 13, muted))
+                    }
+                }
+            }
+        }
+        list.adapter = adapter
+        val picker = AlertDialog.Builder(this).setTitle("Codex chats").setView(body)
+            .setNegativeButton("Cancel", null).create()
+        list.setOnItemClickListener { _, _, index, _ ->
+            val chat = shown[index]; picker.dismiss()
+            add(target, chat.string("name"), "Codex chat", "/chat/codex/" + chat.string("id"))
+        }
+        search.setOnQueryTextListener(object : SearchView.OnQueryTextListener {
+            override fun onQueryTextSubmit(query: String?): Boolean { search.clearFocus(); return true }
+            override fun onQueryTextChange(value: String?): Boolean {
+                val query = value.orEmpty().trim()
+                shown = chats.filter { it.string("name").contains(query, true) || it.string("project").contains(query, true) }
+                adapter.notifyDataSetChanged()
+                return true
+            }
+        })
+        picker.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        picker.show()
+    }
+
 
     private fun copiedChat(target: Int, app: String, name: String) {
         AlertDialog.Builder(this).setTitle("Pin a $name chat")
@@ -968,9 +1233,10 @@ class DeckActivity : Activity() {
     }
     private fun useConnection(connection: MacConnection?, state: JSONObject? = null) {
         discovery.stop(); discoverAfter = 0
+        abandonDictation(); dictationControl = false
         generation++; discardPending(); mac = connection
         resetPageState(); pinState = emptyMap(); controls(false)
-        setup.text = if (mac == null) "Pair Mac" else "Setup"
+        setup.text = if (mac == null) "Pair Mac" else "Settings"
         notice(""); renderPins()
         if (state == null) refreshState() else { render(state); schedule(1500) }
     }
@@ -1058,7 +1324,7 @@ class DeckActivity : Activity() {
                 sending = false
                 val failure = result.exceptionOrNull()
                 if (visible && generation == session) {
-                    if (failure != null && failure !is MacError) discardPending()
+                    if (failure != null) discardPending()
                     if (failure == null && command.name != null && command.route.startsWith("/tmux/")) {
                         val renamed = JSONObject().put("pinRoute", command.route.removeSuffix("/rename")).put("name", command.name)
                         if (deck.updateWindowNames(listOf(renamed))) renderPins()
@@ -1092,7 +1358,7 @@ class DeckActivity : Activity() {
                     } else {
                         controls(false)
                         val detail = if (it is javax.net.ssl.SSLException || it !is java.io.IOException || it is MacError)
-                            errorText(it) else "Can’t reach ${connection.host}. Check Wi-Fi or the Mac address in Setup."
+                            errorText(it) else "Can’t reach ${connection.host}. Check Wi-Fi or the Mac address in Settings."
                         notice(detail, true)
                         findMac(connection)
                     }
@@ -1109,6 +1375,7 @@ class DeckActivity : Activity() {
     }
     private fun render(data: JSONObject) {
         if (!connected) { discovery.stop(); discoverAfter = 0 }
+        dictationControl = data.optBoolean("dictationControl")
         tmuxNotice = data.string("notice")
         needsClient = data.optBoolean("needsTmuxClient") || tmuxNotice.startsWith("Multiple tmux clients are attached.")
         val list = data.getJSONArray("windows")
@@ -1162,6 +1429,7 @@ class DeckActivity : Activity() {
     private fun controls(enabled: Boolean) {
         val changed = connected != enabled
         if (!enabled && connected) {
+            abandonDictation()
             previous = ""
             pinState = emptyMap()
             windowTiles.values.forEach { it.showActivity(null) }
@@ -1176,8 +1444,8 @@ class DeckActivity : Activity() {
             indicator.background = background(if (enabled) Color.rgb(106, 216, 152) else muted, 5)
         }
         dictate.isEnabled = enabled; dictate.alpha = if (enabled) 1f else .45f
-        windowTiles.values.forEach { it.isEnabled = enabled }
-        pinTiles.forEach { it.isEnabled = enabled }
+        windowTiles.values.forEach { it.alpha = if (enabled) 1f else .65f }
+        pinTiles.forEach { it.alpha = if (enabled) 1f else .65f }
         updateGuide(reloadApps = changed)
     }
     override fun onSaveInstanceState(out: Bundle) { super.onSaveInstanceState(out); out.putInt("page", page) }
@@ -1186,6 +1454,6 @@ class DeckActivity : Activity() {
         if (connected) refreshFirstApps?.invoke()
         refreshState()
     }
-    override fun onPause() { visible = false; discovery.stop(); generation++; discardPending(); ui.removeCallbacks(refresh); super.onPause() }
+    override fun onPause() { abandonDictation(); visible = false; discovery.stop(); generation++; discardPending(); ui.removeCallbacks(refresh); super.onPause() }
     override fun onDestroy() { icons.close(); commands.shutdownNow(); reader.shutdownNow(); config.shutdownNow(); super.onDestroy() }
 }

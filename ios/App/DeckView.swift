@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum HopColor {
     static let paper = Color(red: 25/255, green: 22/255, blue: 30/255)
@@ -15,8 +16,53 @@ private enum SheetContent {
 private struct DeckSheet: Identifiable { let id = UUID(); let content: SheetContent }
 private struct Deletion: Identifiable { let id = UUID(); let title: String; let message: String; let remove: () -> Void }
 
+private enum DeckDrag: Equatable {
+    case page(UUID)
+    case button(UUID, String)
+
+    func canMove(to target: Self) -> Bool {
+        switch (self, target) {
+        case (.page, .page): return self != target
+        case let (.button(a, _), .button(b, _)): return a == b && self != target
+        default: return false
+        }
+    }
+}
+
+private struct ReorderTarget: ViewModifier {
+    static let type = UTType(exportedAs: "dev.bunnyhop.deck-reorder")
+    let item: DeckDrag
+    @Binding var dragging: DeckDrag?
+    let move: (DeckDrag) -> Void
+    let adjacent: (Int) -> Void
+    @State private var over = false
+
+    func body(content: Content) -> some View {
+        content
+            .onDrag {
+                dragging = item
+                let provider = NSItemProvider()
+                provider.registerDataRepresentation(forTypeIdentifier: Self.type.identifier, visibility: .ownProcess) { completion in
+                    completion(Data(), nil)
+                    return nil
+                }
+                return provider
+            }
+            .onDrop(of: [Self.type], isTargeted: $over) { _ in
+                guard let source = dragging, source.canMove(to: item) else { return false }
+                dragging = nil
+                withAnimation(.easeOut(duration: 0.15)) { move(source) }
+                return true
+            }
+            .scaleEffect(over && dragging?.canMove(to: item) == true ? 0.95 : 1)
+            .accessibilityAction(named: Text("Move earlier")) { adjacent(-1) }
+            .accessibilityAction(named: Text("Move later")) { adjacent(1) }
+    }
+}
+
 struct DeckView: View {
     @ObservedObject var store: DeckStore
+    @State private var dragging: DeckDrag?
     @State private var sheet: DeckSheet?
     @State private var deletion: Deletion?
     @State private var scannedLink: String?
@@ -43,7 +89,7 @@ struct DeckView: View {
                     .frame(width: 10, height: 10).accessibilityLabel(connectionLabel)
                 Spacer()
                 if !intro {
-                    Button(store.paired ? "Setup" : "Pair Mac") { show(.setup(nil)) }
+                    Button(store.paired ? "Settings" : "Pair Mac") { show(.setup(nil)) }
                         .buttonStyle(.bordered).controlSize(.large).accessibilityIdentifier("setup")
                 }
             }
@@ -87,13 +133,7 @@ struct DeckView: View {
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
         }
-        Button { store.tap("/mic") } label: {
-            Label("Dictate", systemImage: "mic.fill").font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 55)
-                .foregroundColor(HopColor.paper).background(HopColor.pink, in: RoundedRectangle(cornerRadius: 13))
-        }
-        .buttonStyle(.plain).disabled(!store.connected).opacity(store.connected ? 1 : 0.46)
-        .accessibilityHint("Toggle Superwhisper recording on your Mac").accessibilityIdentifier("dictate")
+        DictateControl(store: store).frame(height: 55)
     }
     private var pageBar: some View {
         ScrollViewReader { reader in
@@ -115,6 +155,14 @@ struct DeckView: View {
                                 deletion = Deletion(title: "Delete " + page.name + "?", message: "This removes the page and its buttons.") { store.deletePage(page.id) }
                             }
                         }
+                        .modifier(ReorderTarget(item: .page(page.id), dragging: $dragging, move: { source in
+                            if case .page(let id) = source { store.movePage(id, to: page.id) }
+                        }, adjacent: { offset in
+                            let ids = store.layout.pages.map(\.id)
+                            if let i = ids.firstIndex(of: page.id), ids.indices.contains(i + offset) {
+                                store.movePage(page.id, to: ids[i + offset])
+                            }
+                        }))
                     }
                     Button { show(.newPage) } label: {
                         HStack(spacing: 7) { Image(systemName: "plus"); if store.layout.pages.isEmpty { Text("Add your first page") } }
@@ -128,8 +176,8 @@ struct DeckView: View {
     }
     private func pageBody(_ page: DeckPage) -> some View {
         let current = page.id == store.layout.selected
-        let pinned = Set(page.pins.map(\.route))
-        let windows = current && page.live ? store.snapshot.windows.filter { !pinned.contains($0.id) } : []
+        let buttons = page.buttons(liveWindows: current && page.live ? store.snapshot.windows : [])
+        let routes = buttons.map(\.id)
         let columns = Array(repeating: GridItem(.flexible(), spacing: 7), count: typeSize.isAccessibilitySize ? 1 : 2)
         return ScrollView {
             if let guide = store.layout.firstHop, !guide.paused, page.pins.contains(where: { $0.id == guide.pinID }) {
@@ -140,31 +188,17 @@ struct DeckView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
-                ForEach(page.pins) { pin in
-                    let active = current && page.live && store.snapshot.windows.contains { $0.id == pin.route && $0.active }
-                    Button { store.tap(pin.route, source: pin.isTmux ? (pin.source ?? page.source) : nil, pinID: pin.id) } label: {
-                        HopTile(store: store, title: pin.name, subtitle: pin.isTmux ? pin.kind : nil,
-                                app: pin.appID, active: active, activity: store.activity(for: pin))
-                    }
-                    .buttonStyle(.plain).accessibilityIdentifier("pin-" + pin.id.uuidString)
-                    .contextMenu {
-                        Button(pin.isTmux ? "Rename tmux window" : "Rename button") {
-                            if pin.isTmux { show(.windowName(pin.route, pin.name, pin.source ?? page.source, store.connectionID)) }
-                            else { show(.pinName(page.id, pin)) }
-                        }
-                        Button("Remove button", role: .destructive) {
-                            deletion = Deletion(title: "Remove " + pin.name + "?", message: "This removes its button from " + page.name + ".") { store.removePin(pin.id, from: page.id) }
-                        }
-                    }
-                }
-                ForEach(windows) { window in
-                    Button { store.tap(window.id, source: page.source) } label: {
-                        HopTile(store: store, title: window.name, subtitle: window.detail, app: nil,
-                                active: window.active, activity: store.connected ? window.claudeStatus : nil)
-                    }.buttonStyle(.plain)
-                    .contextMenu {
-                        Button("Rename tmux window") { show(.windowName(window.id, window.name, page.source, store.connectionID)) }
-                    }
+                ForEach(buttons) { button in
+                    tile(button, page: page, current: current)
+                        .modifier(ReorderTarget(item: .button(page.id, button.id), dragging: $dragging, move: { source in
+                            if case .button(let owner, let route) = source, owner == page.id {
+                                store.moveButton(route, to: button.id, on: owner, visible: routes)
+                            }
+                        }, adjacent: { offset in
+                            if let i = routes.firstIndex(of: button.id), routes.indices.contains(i + offset) {
+                                store.moveButton(button.id, to: routes[i + offset], on: page.id, visible: routes)
+                            }
+                        }))
                 }
                 Button { show(store.paired ? .add(page.id) : .setup(nil)) } label: {
                     Image(systemName: "plus").font(.title2).foregroundColor(HopColor.pink)
@@ -182,6 +216,35 @@ struct DeckView: View {
             }
         }
     }
+    @ViewBuilder private func tile(_ button: DeckButton, page: DeckPage, current: Bool) -> some View {
+        switch button {
+        case .pin(let pin):
+            let active = current && page.live && store.snapshot.windows.contains { $0.id == pin.route && $0.active }
+            Button { store.tap(pin.route, source: pin.isTmux ? (pin.source ?? page.source) : nil, pinID: pin.id) } label: {
+                HopTile(store: store, title: pin.name, subtitle: pin.isTmux ? pin.kind : nil,
+                        app: pin.appID, active: active, activity: store.activity(for: pin))
+            }
+            .buttonStyle(.plain).accessibilityIdentifier("pin-" + pin.id.uuidString)
+            .contextMenu {
+                Button(pin.isTmux ? "Rename tmux window" : "Rename button") {
+                    if pin.isTmux { show(.windowName(pin.route, pin.name, pin.source ?? page.source, store.connectionID)) }
+                    else { show(.pinName(page.id, pin)) }
+                }
+                Button("Remove button", role: .destructive) {
+                    deletion = Deletion(title: "Remove " + pin.name + "?", message: "This removes its button from " + page.name + ".") { store.removePin(pin.id, from: page.id) }
+                }
+            }
+        case .window(let window):
+            Button { store.tap(window.id, source: page.source) } label: {
+                HopTile(store: store, title: window.name, subtitle: window.detail, app: nil,
+                        active: window.active, activity: store.connected ? window.claudeStatus : nil)
+            }.buttonStyle(.plain)
+            .contextMenu {
+                Button("Rename tmux window") { show(.windowName(window.id, window.name, page.source, store.connectionID)) }
+            }
+        }
+    }
+
     @ViewBuilder private func sheetBody(_ content: SheetContent) -> some View {
         switch content {
         case .setup(let link, let paste): ConnectionSettings(store: store, initialLink: link, focusLink: paste)
@@ -257,5 +320,37 @@ struct MacAppIcon: View {
                 if !Task.isCancelled, let icon { image = icon }
             }
         }
+    }
+}
+
+private struct DictateControl: UIViewRepresentable {
+    @ObservedObject var store: DeckStore
+    final class Control: UIButton {
+        weak var store: DeckStore?
+        @objc func down() { if store?.holdToDictate == true { store?.startDictation() } }
+        @objc func up() {
+            if store?.holdToDictate == true { store?.finishDictation() } else { store?.dictateTap() }
+        }
+        @objc func cancel() { if store?.holdToDictate == true { store?.finishDictation(submit: false) } }
+        override func accessibilityActivate() -> Bool { guard isEnabled else { return false }; store?.dictateTap(); return true }
+    }
+    func makeUIView(context: Context) -> Control {
+        let control = Control(type: .system)
+        control.addTarget(control, action: #selector(Control.down), for: .touchDown)
+        control.addTarget(control, action: #selector(Control.up), for: .touchUpInside)
+        control.addTarget(control, action: #selector(Control.cancel), for: [.touchCancel, .touchUpOutside])
+        control.accessibilityIdentifier = "dictate"
+        return control
+    }
+    func updateUIView(_ control: Control, context: Context) {
+        control.store = store
+        var style = UIButton.Configuration.filled()
+        let active = store.recording != nil
+        style.title = active ? (store.holdToDictate ? "Release to finish" : "Finish dictation") : (store.holdToDictate ? "Hold to dictate" : "Dictate")
+        style.image = UIImage(systemName: active ? "waveform" : "mic.fill")
+        style.imagePadding = 7; style.cornerStyle = .fixed; style.background.cornerRadius = 13
+        style.baseBackgroundColor = UIColor(HopColor.pink); style.baseForegroundColor = UIColor(HopColor.paper)
+        control.configuration = style; control.isEnabled = store.connected
+        control.accessibilityHint = "Record with Superwhisper on your Mac"
     }
 }

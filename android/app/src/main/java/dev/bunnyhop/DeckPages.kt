@@ -108,6 +108,37 @@ class DeckPages(private val prefs: SharedPreferences) {
         entry.remove("firstHop"); firstHopPaused = null; save()
         return true
     }
+    fun movePage(from: Int, to: Int, selected: Int): Int {
+        if (from == to || from !in 0 until count || to !in 0 until count) return selected
+        val current = pages.optJSONObject(selected)
+        val items = pages.objects().toMutableList()
+        items.add(to, items.removeAt(from))
+        items.forEachIndexed { index, item -> pages.put(index, item) }
+        val next = items.indexOfFirst { it === current }
+        save(selectedPage = next)
+        return next
+    }
+
+    private fun savedOrder(page: Int): List<String> {
+        val array = pages.optJSONObject(page)?.optJSONArray("buttonOrder") ?: return emptyList()
+        return (0 until array.length()).mapNotNull { array.opt(it) as? String }
+    }
+
+    fun orderedButtons(page: Int, visible: Collection<String>): List<String> {
+        val remaining = visible.toMutableSet()
+        return savedOrder(page).filter(remaining::remove) + remaining
+    }
+
+    fun moveButton(page: Int, from: String, to: String, visible: Collection<String>) {
+        if (from == to || from !in visible || to !in visible || page !in 0 until count) return
+        val order = (savedOrder(page) + visible).distinct().toMutableList()
+        val destination = order.indexOf(to)
+        order.remove(from)
+        order.add(destination, from)
+        pages.getJSONObject(page).put("buttonOrder", JSONArray(order))
+        save()
+    }
+
     fun setLive(index: Int, live: Boolean) { pages.getJSONObject(index).put("liveTmux", live); save() }
     fun rename(index: Int, name: String) { pages.getJSONObject(index).put("title", name); save() }
     fun delete(index: Int) {
@@ -135,9 +166,10 @@ class DeckPages(private val prefs: SharedPreferences) {
         if (changed) save()
         return changed
     }
-    fun save() {
+    fun save(selectedPage: Int? = null) {
         val edit = prefs.edit().putInt("layoutVersion", 3).putString("deckPages", pages.toString())
             .remove("pins").remove("tmuxPins").remove("tmuxSource")
+        if (selectedPage != null) edit.putInt("currentPage", selectedPage)
         val paused = firstHopPaused
         if (paused == null) edit.remove("firstHopPaused").remove("firstPageName").remove("firstAppID")
         else edit.putBoolean("firstHopPaused", paused)
