@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 from contextlib import contextmanager
 from urllib.parse import urlencode
 from uuid import UUID
@@ -96,23 +97,33 @@ class LocalServer(companion.LANServer):
         super().__init__(address, context, devices, deck)
         self.RequestHandlerClass = LocalHandler
         self.pair_attempts = []
+        self.waiting_since = time.monotonic()
 
     def verify_request(self, request, address):
-        return address[0] == self.server_address[0]
+        if address[0] != self.server_address[0]:
+            return False
+        # The synthetic QR must be in XCTest's environment before it launches.
+        # Start its normal lifetime when the simulator first contacts the fixture.
+        if self.waiting_since is not None:
+            with self.devices.lock:
+                self.devices.deadline += time.monotonic() - self.waiting_since
+                self.waiting_since = None
+        return True
 
 
 @contextmanager
 def temporary_companion(address):
-    with tempfile.TemporaryDirectory(prefix="bunny-hop-iphone-") as directory:
+    with tempfile.TemporaryDirectory(prefix="bunnyhop-iphone-") as directory:
         root = Path(directory)
         ctx, fingerprint = companion.identity(root)
         devices = companion.Devices(root / "phones.json")
+        invite = devices.issue()
         with LocalServer((address, 0), ctx, devices, FixtureDeck()) as server:
             worker = threading.Thread(target=server.serve_forever, daemon=True)
             worker.start()
             try:
                 link = "bunnyhop://pair?" + urlencode({"host": address, "port": server.server_port,
-                                                       "fp": fingerprint, "invite": devices.issue()})
+                                                       "fp": fingerprint, "invite": invite})
                 yield server, link
             finally:
                 server.shutdown()
@@ -122,9 +133,9 @@ def temporary_companion(address):
 def run(device, derived, skip_build):
     args = ["xcodebuild", "-project", str(ROOT / "ios/BunnyHop.xcodeproj"), "-scheme", "BunnyHop",
             "-destination", f"platform=iOS Simulator,id={device}", "-derivedDataPath", str(derived),
-            "-parallel-testing-enabled", "NO", "-quiet"]
+            "-parallel-testing-enabled", "NO"]
     if not skip_build:
-        subprocess.run(args + ["build-for-testing"], check=True)
+        subprocess.run(args + ["-quiet", "build-for-testing"], check=True)
     subprocess.run(["xcrun", "simctl", "bootstatus", device, "-b"], check=True)
     addresses = companion.current_addresses()
     if not addresses:
@@ -134,7 +145,7 @@ def run(device, derived, skip_build):
         env = dict(os.environ, TEST_RUNNER_BUNNYHOP_FIXTURE_INVITE=link)
         subprocess.run(args + ["test-without-building", "-only-testing:BunnyHopTests"], env=env, check=True)
         if server.pair_attempts != [True, True] or not server.devices.phone:
-            raise RuntimeError("Expected one pairing and one expired-invite rejection after checking the wrong certificate.")
+            raise RuntimeError("Expected one pairing and one replayed-invite rejection after checking the wrong certificate.")
         if server.deck.actions != [(TARGET, *PERSONAL[:2]), ("/mic", None, None)]:
             raise RuntimeError("The simulator did not send the expected authenticated hop and microphone commands.")
         if not {WORK[:2], PERSONAL[:2]} <= server.deck.selections:
