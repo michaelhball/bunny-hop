@@ -6,6 +6,20 @@ case "$(uname -m)" in
   x86_64) arch=x86_64; sha=da5273ffab2c8ea9dcade58c3f9fbf9df8cc43c7838b7d1e65b0a00b8c2e4e06 ;;
   *) exit 1 ;;
 esac
+# Use a repeatable identity for local installs so macOS can recognize updates.
+# CI verifies build artifacts without access to a developer's signing key.
+identity="${BUNNYHOP_MAC_SIGN_IDENTITY:-}"
+if [[ -z "$identity" && "${CI:-}" != true ]]; then
+  identities=()
+  while IFS= read -r fingerprint; do
+    identities+=("$fingerprint")
+  done < <(security find-identity -v -p codesigning | awk '/^[[:space:]]*[0-9]+\) [[:xdigit:]]+ "Apple Development:/ {print $2}')
+  if [[ ${#identities[@]} -gt 1 ]]; then
+    echo "Choose your Apple Development certificate with BUNNYHOP_MAC_SIGN_IDENTITY." >&2
+    exit 1
+  fi
+  identity="${identities[0]:-}"
+fi
 mkdir -p build
 stage="$(mktemp -d build/package.XXXXXXXX)"
 trap 'rm -rf "$stage"' EXIT
@@ -22,8 +36,17 @@ cp app/Info.plist "$out/"
 cp app/Assets/BunnyHop.icns app/Assets/BunnyHopMenuTemplate*.png "$out/Resources/"
 cp ./*.py ./*.js "$out/Resources/bridge/"
 xcrun swiftc -O -target "$(uname -m)-apple-macos13.0" app/*.swift -o "$out/MacOS/BunnyHop"
-codesign --force --sign - "$stage/bunnyhop.app"
-codesign --verify "$stage/bunnyhop.app"
+codesign --force --sign "${identity:--}" "$stage/bunnyhop.app"
+codesign --verify --strict "$stage/bunnyhop.app"
+installed="$HOME/Applications/bunnyhop.app"
+if [[ "${CI:-}" != true && -d "$installed" ]]; then
+  # The first update from ad hoc signing needs fresh consent. Every later
+  # local build must also satisfy the installed companion’s own requirement.
+  previous=$(codesign -d -r- "$installed" 2>&1 | sed -En 's/^(# )?designated => //p')
+  if [[ -n "$previous" && "$previous" != cdhash\ * ]]; then
+    codesign --verify --strict -R "=$previous" "$stage/bunnyhop.app"
+  fi
+fi
 "$out/Resources/runtime/bin/python3" -I -B -c 'import ssl, hashlib'
 if [[ -d "build/bunnyhop.app" ]]; then mv "build/bunnyhop.app" "$stage/previous.app"; fi
 mv "$stage/bunnyhop.app" "build/bunnyhop.app"

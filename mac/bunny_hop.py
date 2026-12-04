@@ -345,8 +345,8 @@ class Deck:
             if self.dictation.owner:
                 raise ValueError("Finish the current recording first.")
             run("open", "-g", "superwhisper://record")
-        elif path == "/slack/todos":
-            self.mac_apps.call({"op": "slackTodos", "app": APPS["slack"]})
+        elif path in ("/slack/todos", "/slack/unread-activity", "/slack/unread-threads"):
+            self.mac_apps.call({"op": "slackView", "app": APPS["slack"], "view": path.rsplit("/", 1)[1]})
         elif path.startswith("/slack/channel/"):
             match = re.fullmatch(r"/slack/channel/(" + slack_targets.TEAM + ")/(" + slack_targets.CHANNEL + ")", path)
             if not match:

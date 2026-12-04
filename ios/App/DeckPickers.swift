@@ -183,6 +183,10 @@ private struct MacAppTargets: View {
             } label: { Text("Choose a window") }
             if app.id == "com.tinyspeck.slackmacgap" {
                 Button("Pin To-dos") { add(DeckPin(name: "To-dos", kind: "Slack", route: "/slack/todos")) }
+                if app.slackActivity == true {
+                    Button("Pin unread activity") { add(DeckPin(name: "Unread activity", kind: "Slack", route: "/slack/unread-activity")) }
+                    Button("Pin unread threads") { add(DeckPin(name: "Unread threads", kind: "Slack", route: "/slack/unread-threads")) }
+                }
                 Button("Pin current channel") { slackChannel("/slack/current") }
                 Button("Use a copied channel link") { slackChannel("/slack/clipboard") }
                 if !problem.isEmpty { Text(problem).foregroundColor(.orange) }

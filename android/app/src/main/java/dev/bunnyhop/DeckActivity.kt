@@ -1096,7 +1096,17 @@ class DeckActivity : Activity() {
         val name = app.name
         val route = "/apps/$id"
         val choices = mutableListOf("Pin whole app", "Choose a window…")
-        if (id == "com.tinyspeck.slackmacgap") choices.addAll(listOf("Pin To-dos", "Pin current channel…", "Use a copied channel link…"))
+        val slackViews = buildList {
+            add("To-dos" to "todos")
+            if (app.slackActivity) {
+                add("unread activity" to "unread-activity")
+                add("unread threads" to "unread-threads")
+            }
+        }
+        if (id == "com.tinyspeck.slackmacgap") {
+            choices.addAll(slackViews.map { "Pin " + it.first })
+            choices.addAll(listOf("Pin current channel…", "Use a copied channel link…"))
+        }
         if (id == "com.openai.codex") choices.add("Choose a Codex chat…")
         if (id == "com.anthropic.claudefordesktop") choices.add("Choose a chat…")
         menu(name, choices) { i -> when (i) {
@@ -1111,9 +1121,10 @@ class DeckActivity : Activity() {
             }
             else -> when (id) {
                 "com.openai.codex" -> codexChats(target)
-                "com.tinyspeck.slackmacgap" -> when (i) {
-                    2 -> add(target, "To-dos", "Slack", "/slack/todos")
-                    else -> load(if (i == 3) "/slack/current" else "/slack/clipboard") { data ->
+                "com.tinyspeck.slackmacgap" -> {
+                    val view = slackViews.getOrNull(i - 2)
+                    if (view != null) add(target, view.first.replaceFirstChar(Char::uppercase), "Slack", "/slack/" + view.second)
+                    else load(if (i == choices.lastIndex) "/slack/clipboard" else "/slack/current") { data ->
                         input("Name this button", data.string("name")) { label -> add(target, label, "Slack channel", data.string("route")) }
                     }
                 }

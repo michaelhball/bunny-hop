@@ -30,6 +30,15 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(self.send("POST", "/window/invalid")[0], 400)
         run.assert_not_called()
 
+    def test_slack_unread_buttons_only_accept_supported_destinations(self):
+        with patch.object(self.server.deck.mac_apps, "call") as worker:
+            for view in ("todos", "unread-activity", "unread-threads"):
+                self.assertEqual(self.send("POST", "/slack/" + view)[0], 200)
+                worker.assert_called_with({"op": "slackView", "app": bridge.APPS["slack"], "view": view})
+            worker.reset_mock()
+            self.assertEqual(self.send("POST", "/slack/other")[0], 400)
+            worker.assert_not_called()
+
     def test_tap_during_slow_refresh(self):
         reading, release = threading.Event(), threading.Event()
 

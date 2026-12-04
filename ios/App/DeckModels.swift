@@ -113,6 +113,7 @@ struct MacEntry: Decodable, Identifiable, Hashable {
     var project: String? = nil
     var pinned: Bool? = nil
     var pinnedProjectID: String? = nil
+    var slackActivity: Bool? = nil
     let running: Bool?
     let location: String?
     let tmux: Bool?

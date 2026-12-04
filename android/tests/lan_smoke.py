@@ -558,6 +558,25 @@ def run():
                 wait_for_text("First, work · window 0")
                 tap("Play")
                 wait_for_text("Shipped, play · window 0")
+
+                slack = {"id": "com.tinyspeck.slackmacgap", "name": "Slack", "running": True}
+                apps[:] = [slack]
+                for title, route in [("Unread threads", "/slack/unread-threads"), ("Unread activity", "/slack/unread-activity")]:
+                    tap("Add a button")
+                    tap("Mac app or window")
+                    tap("Slack")
+                    if "slackActivity" not in slack:
+                        wait_for_text("Pin To-dos")
+                        assert not any(n.get("text") == "Pin unread threads" for n in current_tree().iter("node"))
+                        tap("Cancel")
+                        slack["slackActivity"] = True
+                        tap("Add a button")
+                        tap("Mac app or window")
+                        tap("Slack")
+                    tap("Pin " + title.lower())
+                    tap(title + ", Slack")
+                    wait_for_text("Connected to Mac")
+                    assert any(call.args[0] == route for call in deck.action.call_args_list)
                 devices.revoke()
                 wait_for_text("Disconnected by Mac. Pair again to reconnect.")
                 wait_for_text("Pair Mac")

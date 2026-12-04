@@ -1,0 +1,1 @@
+Pin Slack’s unread activity or just unread thread replies to any page. Repeated taps keep the unread filter on. These shortcuts appear when paired with Mac companion 0.0.13 or later. This update also includes drag-to-reorder and tap or hold dictation with optional Return.
