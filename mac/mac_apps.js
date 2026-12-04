@@ -193,35 +193,40 @@ function dictationShortcut(op) {
     return {};
 }
 
+function slackAttribute(node, key) {
+    const value = readAX(node, key);
+    return value ? ObjC.castRefToObject(value) : null;
+}
+
 function slackNavigation(owner, todos) {
     if (!$.AXIsProcessTrusted()) throw Error("Allow bunnyhop in Mac Accessibility settings to use Slack navigation.");
     const app = $.AXUIElementCreateApplication(owner.pid);
     $.AXUIElementSetMessagingTimeout(app, 0.6);
-    const window = readAX(app, "AXFocusedWindow") || readAX(app, "AXMainWindow");
+    const window = slackAttribute(app, "AXFocusedWindow") || slackAttribute(app, "AXMainWindow");
     if (!window) throw Error("Open a Slack workspace window first.");
     const queue = [window];
     const skip = new Set(["AXTextArea", "AXTextField", "AXSecureTextField", "AXStaticText", "AXList", "AXTable", "AXRow", "AXCell"]);
     for (let i = 0; i < queue.length && i < 1400; i++) {
-        const node = queue[i], role = text(readAX(node, "AXRole"));
+        const node = queue[i], role = text(slackAttribute(node, "AXRole"));
         if (skip.has(role)) continue;
         if (!todos && role === "AXWebArea") {
-            const url = readAX(node, "AXURL");
+            const url = slackAttribute(node, "AXURL");
             const address = url && text(url.absoluteString);
             const team = address && /^https:\/\/app\.slack\.com\/client\/(T[A-Z0-9]{2,31})(?:\/|$)/.exec(address);
             if (team) {
                 const channel = /^https:\/\/app\.slack\.com\/client\/T[A-Z0-9]+\/([CG][A-Z0-9]{2,31})(?:[/?#]|$)/.exec(address);
-                const title = text(readAX(window, "AXTitle")).match(/^(.{1,100}) \(Channel\)/i);
+                const title = text(slackAttribute(window, "AXTitle")).match(/^(.{1,100}) \(Channel\)/i);
                 return {team: team[1], url: channel ? "slack://channel?team=" + team[1] + "&id=" + channel[1] : "",
                         name: channel && title ? title[1] : "Slack channel"};
             }
         }
         if (todos && ["AXRadioButton", "AXTab", "AXButton"].includes(role) &&
-            ["AXTitle","AXDescription"].some(key => /^to[-‑ ]?dos$/i.test(text(readAX(node, key))))) {
+            ["AXTitle","AXDescription"].some(key => /^to[-‑ ]?dos$/i.test(text(slackAttribute(node, key))))) {
             activate(owner);
             if (Number($.AXUIElementPerformAction(node, $("AXPress"))) !== 0) throw Error("Slack couldn’t open To-dos.");
             return {};
         }
-        const children = readAX(node, "AXChildren");
+        const children = slackAttribute(node, "AXChildren");
         if (children) for (let j = 0; j < children.count && queue.length < 1800; j++) queue.push(children.objectAtIndex(j));
     }
     throw Error(todos ? "Show To-dos in Slack’s navigation bar, then tap again." : "Open your workspace in the Mac Slack app first.");

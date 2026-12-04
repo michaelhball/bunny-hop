@@ -126,3 +126,28 @@ test("a native chat link is addressed to the live PID and accepts an empty succe
     assert.equal(received, link);
     assert.equal(activated, true);
 });
+test("Slack picks its To-dos control and obtains channel IDs from the workspace URL", () => {
+    const todo = {AXRole: "AXRadioButton", AXTitle: "To-dos"};
+    const link = {AXRole: "AXWebArea", AXURL: {absoluteString: "https://app.slack.com/client/T123/C456"}};
+    const window = {AXRole: "AXWindow", AXTitle: "build (Channel)", AXChildren: [link, todo]};
+    const app = {AXFocusedWindow: window};
+    let selected;
+    const $ = Object.assign(x => x, {
+        AXIsProcessTrusted: () => true, AXUIElementCreateApplication: () => app, AXUIElementSetMessagingTimeout() {},
+        AXUIElementCopyAttributeValue(node, name, out) {
+            assert.ok(!node.ref, "AX calls require native objects");
+            let value = node[name];
+            if (value === undefined) return -25212;
+            if (Array.isArray(value)) { const list = value; value = {count: list.length, objectAtIndex: i => list[i]}; }
+            out[0] = {ref: value};
+            return 0;
+        },
+        AXUIElementPerformAction(node, action) { assert.equal(action, "AXPress"); selected = node; return 0; }
+    });
+    const env = vm.createContext({ObjC: {import() {}, unwrap: v => v, castRefToObject: v => v.ref}, $, Ref: () => ({})});
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../mac_apps.js"), "utf8"), env);
+    const owner = {pid: 42, app: {activateWithOptions: () => true}};
+    assert.equal(env.slackNavigation(owner, false).url, "slack://channel?team=T123&id=C456");
+    env.slackNavigation(owner, true);
+    assert.equal(selected, todo);
+});
