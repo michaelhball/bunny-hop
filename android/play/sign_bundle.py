@@ -6,7 +6,6 @@ import json
 import os
 from pathlib import Path
 import secrets
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -89,40 +88,16 @@ def build(directory):
     print(target)
 
 
-def publish_internal(bundle, credentials):
-    publisher = shutil.which("fastlane")
-    if not publisher:
-        raise SystemExit("Install fastlane on the release Mac to publish via the Play API.")
-    if not bundle.is_file() or not credentials.is_file():
-        raise SystemExit("Supply the signed AAB and a Play credentials file for this app.")
-    verify(bundle, password())
-    # Use an empty working directory and explicit Supply options so another app's
-    # Fastfile, metadata, or promotion settings cannot affect this release.
-    env = {key: value for key, value in os.environ.items() if not key.startswith("SUPPLY_")}
-    env.update(FASTLANE_SKIP_UPDATE_CHECK="1", FASTLANE_OPT_OUT_USAGE="1", CI="true")
-    with tempfile.TemporaryDirectory() as work:
-        subprocess.run([publisher, "supply", "--package_name", PACKAGE, "--track", "internal",
-                        "--release_status", "completed", "--json_key", str(credentials), "--aab", str(bundle),
-                        "--skip_upload_apk", "true", "--skip_upload_metadata", "true", "--skip_upload_images",
-                        "true", "--skip_upload_screenshots", "true", "--skip_upload_changelogs", "true"],
-                       cwd=work, env=env, check=True)
-
-
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("init-key", help="Create the dedicated upload key once, before the first Play release")
     bundle = commands.add_parser("build", help="Build and verify a signed Android App Bundle")
     bundle.add_argument("--out-dir", type=Path, default=OUTPUTS / "play")
-    upload = commands.add_parser("publish-internal", help="Publish a signed update to the internal track")
-    upload.add_argument("aab", type=Path)
-    upload.add_argument("--credentials", type=Path, required=True, help="App-scoped Google Play credentials file")
     options = parser.parse_args()
     if sys.platform != "darwin":
         parser.exit(1, "The signing key for this workflow is in the macOS Keychain.\n")
     if options.command == "init-key":
         init_key()
-    elif options.command == "build":
-        build(options.out_dir.expanduser().resolve())
     else:
-        publish_internal(options.aab.expanduser().resolve(), options.credentials.expanduser().resolve())
+        build(options.out_dir.expanduser().resolve())
