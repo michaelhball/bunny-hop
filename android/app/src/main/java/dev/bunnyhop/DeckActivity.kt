@@ -163,7 +163,16 @@ class DeckActivity : Activity() {
         guideBody = column().apply { isFocusableInTouchMode = true }
         guide = ScrollView(this).apply { addView(guideBody); visibility = View.GONE }
         root.addView(guide)
-        navScroll = HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+        navScroll = object : HorizontalScrollView(this) {
+            override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+                // A stationary hold belongs to the tab, even when the first move and
+                // the long-press callback reach the UI thread in the same frame.
+                if (event.actionMasked == MotionEvent.ACTION_MOVE &&
+                    (event.eventTime - event.downTime >= ViewConfiguration.getLongPressTimeout() ||
+                        !(canScrollHorizontally(-1) || canScrollHorizontally(1)))) return false
+                return super.onInterceptTouchEvent(event)
+            }
+        }.apply { isHorizontalScrollBarEnabled = false }
         nav = LinearLayout(this); navScroll.addView(nav); root.addView(navScroll, params().apply { topMargin = dp(10) })
         surface = PageSurface(); root.addView(surface, LinearLayout.LayoutParams(-1, 0, 1f).apply {
             topMargin = dp(12); bottomMargin = dp(8)

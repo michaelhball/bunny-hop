@@ -72,14 +72,21 @@ def verify_grid_add(*tiles):
     raise AssertionError("The add button is missing from the scrolling tile grid")
 
 
-def center(label):
-    l, t, r, b = map(int, re.findall(r"\d+", wait_for_text(label).get("bounds")))
-    return (l+r)//2, (t+b)//2
+def centers(*labels):
+    # Both ends of a drag must come from the same layout frame.
+    wait_for_text(labels[0])
+    nodes = list(current_tree().iter("node"))
+    result = []
+    for label in labels:
+        node = next(n for n in nodes if label in (n.get("text"), n.get("content-desc")))
+        left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+        result.append(((left + right) // 2, (top + bottom) // 2))
+    return result
 
 
 def drag(source, destination):
-    points = [*center(source), *center(destination)]
-    adb("shell", "input", "draganddrop", *map(str, points), "1400")
+    start, end = centers(source, destination)
+    adb("shell", "input", "draganddrop", *map(str, (*start, *end)), "1400")
 
 
 def pin_tmux_window(window, session=None):
@@ -142,6 +149,9 @@ def verify_legacy_upgrade():
     wait_for_text("Vara AI, Brave Browser window")
     tap("tmux")
     wait_for_text("Slack, Mac app")
+    drag("Saved work", "tmux")
+    work_xy, tmux_xy = centers("Saved work", "tmux")
+    assert work_xy[0] < tmux_xy[0], ("immediately after drop", work_xy, tmux_xy)
 
     old_tab = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
     old_window = dict(label="Build", kind="tmux window", route="/tmux/42-100/$0:@2")
@@ -373,11 +383,11 @@ def run():
                 wait_for_text("Notes, Mac app")
                 verify_grid_add("Notes, Mac app", "First, work · window 0", "Research, work · window 1")
                 drag("Research, work · window 1", "Notes, Mac app")
-                first, second = center("Research, work · window 1"), center("Notes, Mac app")
+                first, second = centers("Research, work · window 1", "Notes, Mac app")
                 assert (first[1], first[0]) < (second[1], second[0]), (first, second)
                 relaunch()
                 wait_for_text("Connected to Mac")
-                notes_xy, research_xy = center("Notes, Mac app"), center("Research, work · window 1")
+                notes_xy, research_xy = centers("Notes, Mac app", "Research, work · window 1")
                 assert (research_xy[1], research_xy[0]) < (notes_xy[1], notes_xy[0])
                 closed = "This app is closed. Open it on your Mac to use this button."
                 deck.action.side_effect = ValueError(closed)
@@ -396,7 +406,8 @@ def run():
                 drag("Work", "tmux")
                 relaunch()
                 assert wait_for_text("Work").get("selected") == "true"
-                assert center("Work")[0] < center("tmux")[0]
+                work_xy, tmux_xy = centers("Work", "tmux")
+                assert work_xy[0] < tmux_xy[0], ("after force-stop", work_xy, tmux_xy)
                 pin_tmux_window("Research · work · window 1")
                 tap("Research, tmux window")
                 tap("Research, tmux window", hold=True)

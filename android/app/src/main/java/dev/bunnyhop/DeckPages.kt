@@ -115,7 +115,7 @@ class DeckPages(private val prefs: SharedPreferences) {
         items.add(to, items.removeAt(from))
         items.forEachIndexed { index, item -> pages.put(index, item) }
         val next = items.indexOfFirst { it === current }
-        save(selectedPage = next)
+        save(selectedPage = next, flush = true)
         return next
     }
 
@@ -136,7 +136,7 @@ class DeckPages(private val prefs: SharedPreferences) {
         order.remove(from)
         order.add(destination, from)
         pages.getJSONObject(page).put("buttonOrder", JSONArray(order))
-        save()
+        save(flush = true)
     }
 
     fun setLive(index: Int, live: Boolean) { pages.getJSONObject(index).put("liveTmux", live); save() }
@@ -166,13 +166,14 @@ class DeckPages(private val prefs: SharedPreferences) {
         if (changed) save()
         return changed
     }
-    fun save(selectedPage: Int? = null) {
+    fun save(selectedPage: Int? = null, flush: Boolean = false) {
         val edit = prefs.edit().putInt("layoutVersion", 3).putString("deckPages", pages.toString())
             .remove("pins").remove("tmuxPins").remove("tmuxSource")
         if (selectedPage != null) edit.putInt("currentPage", selectedPage)
         val paused = firstHopPaused
         if (paused == null) edit.remove("firstHopPaused").remove("firstPageName").remove("firstAppID")
         else edit.putBoolean("firstHopPaused", paused)
-        edit.apply()
+        // A drop is a completed user edit, including if Android kills the process immediately after it.
+        if (flush) edit.commit() else edit.apply()
     }
 }
