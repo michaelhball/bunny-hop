@@ -98,7 +98,12 @@ final class DeckUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["Try your first hop"].exists)
         XCTAssertFalse(app.buttons["Continue setup"].exists)
         pin.press(forDuration: 0.7)
-        XCTAssertTrue(app.buttons["Rename button"].waitForExistence(timeout: 5))
+        let rename = app.buttons["Rename button"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        rename.tap()
+        let field = app.textFields["Name"]
+        XCTAssertTrue(field.waitForExistence(timeout: 5))
+        XCTAssertEqual(field.value as? String, "Notes")
         app.buttons["Cancel"].tap()
         app.buttons["setup"].tap()
         app.buttons["Disconnect"].tap()

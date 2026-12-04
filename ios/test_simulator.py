@@ -142,26 +142,29 @@ def run(device, derived, skip_build):
     args = ["xcodebuild", "-project", str(ROOT / "ios/BunnyHop.xcodeproj"), "-scheme", "BunnyHop",
             "-destination", f"platform=iOS Simulator,id={device}", "-derivedDataPath", str(derived),
             "-parallel-testing-enabled", "NO"]
-    if not skip_build:
-        subprocess.run(args + ["-quiet", "build-for-testing"], check=True)
-    subprocess.run(["xcrun", "simctl", "bootstatus", device, "-b"], check=True)
+    # Let the disposable simulator boot while Xcode builds the test products.
+    with subprocess.Popen(["xcrun", "simctl", "bootstatus", device, "-b"]) as boot:
+        if not skip_build:
+            subprocess.run(args + ["-quiet", "build-for-testing"], check=True)
+        if boot.wait() != 0:
+            raise RuntimeError("The iPhone simulator could not boot.")
     addresses = companion.current_addresses()
     if not addresses:
         raise RuntimeError("The simulator fixture needs one active local Ethernet or Wi-Fi IPv4 address.")
     address = min(addresses, key=lambda ip: (addresses[ip] != "en0", addresses[ip], ip))
-    with temporary_companion(address) as (server, link):
-        env = dict(os.environ, TEST_RUNNER_BUNNYHOP_FIXTURE_INVITE=link)
-        subprocess.run(args + ["test-without-building", "-only-testing:BunnyHopTests"], env=env, check=True)
-        if server.pair_attempts != [True, True] or not server.devices.phone:
+    # Keep both pairing identities independent. One XCTest session avoids paying
+    # the simulator/test-manager startup and shutdown cost twice per CI run.
+    with temporary_companion(address) as (model, model_link), temporary_companion(address) as (ui, ui_link):
+        env = dict(os.environ, TEST_RUNNER_BUNNYHOP_FIXTURE_INVITE=model_link,
+                   TEST_RUNNER_BUNNYHOP_UI_INVITE=ui_link)
+        subprocess.run(args + ["test-without-building"], env=env, check=True)
+        if model.pair_attempts != [True, True] or not model.devices.phone:
             raise RuntimeError("Expected one pairing and one replayed-invite rejection after checking the wrong certificate.")
-        if server.deck.actions != [(TARGET, *PERSONAL[:2]), ("/mic", None, None)]:
+        if model.deck.actions != [(TARGET, *PERSONAL[:2]), ("/mic", None, None)]:
             raise RuntimeError("The simulator did not send the expected authenticated hop and microphone commands.")
-        if not {WORK[:2], PERSONAL[:2]} <= server.deck.selections:
+        if not {WORK[:2], PERSONAL[:2]} <= model.deck.selections:
             raise RuntimeError("The simulator did not verify both page and pin session headers.")
-    with temporary_companion(address) as (server, link):
-        env = dict(os.environ, TEST_RUNNER_BUNNYHOP_UI_INVITE=link)
-        subprocess.run(args + ["test-without-building", "-only-testing:BunnyHopUITests"], env=env, check=True)
-        if server.pair_attempts != [True] or server.deck.app_taps != 2 or server.deck.actions:
+        if ui.pair_attempts != [True] or ui.deck.app_taps != 2 or ui.deck.actions:
             raise RuntimeError("Expected one UI pairing, one rejected first hop, and one successful retry.")
     print("Verified first-hop onboarding, pinned TLS, Keychain restore, independent sessions, and ordered hop/dictate.")
 
