@@ -5,10 +5,12 @@ final class DeckUITests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launch()
+        let firstPage: String?
         if let invite = ProcessInfo.processInfo.environment["BUNNYHOP_UI_INVITE"] {
-            try exerciseFirstHop(app, invite: invite)
-        } else if app.buttons["Set up later"].exists {
-            app.buttons["Set up later"].tap()
+            firstPage = try exerciseFirstHop(app, invite: invite)
+        } else {
+            firstPage = nil
+            if app.buttons["Set up later"].exists { app.buttons["Set up later"].tap() }
         }
         let suffix = String(UUID().uuidString.prefix(5))
         let initial = "Live " + suffix
@@ -27,8 +29,19 @@ final class DeckUITests: XCTestCase {
         app.launch()
         let page = app.buttons[initial]
         XCTAssertTrue(page.waitForExistence(timeout: 5))
-        page.press(forDuration: 1)
-        app.buttons["Rename page"].tap()
+        if let firstPage {
+            let first = app.buttons[firstPage]
+            XCTAssertGreaterThan(page.frame.midX, first.frame.midX)
+            page.press(forDuration: 0.7, thenDragTo: first)
+            XCTAssertLessThan(page.frame.midX, first.frame.midX)
+            app.terminate(); app.launch()
+            XCTAssertTrue(page.waitForExistence(timeout: 5))
+            XCTAssertLessThan(page.frame.midX, first.frame.midX)
+        }
+        page.press(forDuration: 0.7)
+        let rename = app.buttons["Rename page"]
+        XCTAssertTrue(rename.waitForExistence(timeout: 5))
+        rename.tap()
         let field = app.textFields["Name"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         field.tap()
@@ -38,13 +51,13 @@ final class DeckUITests: XCTestCase {
         app.buttons["Save"].tap()
         let saved = app.buttons[renamed]
         XCTAssertTrue(saved.waitForExistence(timeout: 5))
-        saved.press(forDuration: 1)
+        saved.press(forDuration: 0.7)
         app.buttons["Delete page"].tap()
         app.alerts.buttons["Delete"].tap()
         XCTAssertFalse(saved.exists)
     }
 
-    private func exerciseFirstHop(_ app: XCUIApplication, invite: String) throws {
+    private func exerciseFirstHop(_ app: XCUIApplication, invite: String) throws -> String {
         XCTAssertTrue(app.staticTexts["Pair your Mac"].waitForExistence(timeout: 8))
         capture(app, "Pair your Mac")
         app.buttons["Set up later"].tap()
@@ -84,10 +97,14 @@ final class DeckUITests: XCTestCase {
         XCTAssertTrue(pin.waitForExistence(timeout: 5))
         XCTAssertFalse(app.staticTexts["Try your first hop"].exists)
         XCTAssertFalse(app.buttons["Continue setup"].exists)
+        pin.press(forDuration: 0.7)
+        XCTAssertTrue(app.buttons["Rename button"].waitForExistence(timeout: 5))
+        app.buttons["Cancel"].tap()
         app.buttons["setup"].tap()
         app.buttons["Disconnect"].tap()
         app.alerts.buttons["Disconnect"].tap()
         app.buttons["Done"].tap()
+        return pageName
     }
 
     private func capture(_ app: XCUIApplication, _ name: String) {

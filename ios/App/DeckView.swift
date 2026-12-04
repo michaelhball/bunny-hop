@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 enum HopColor {
     static let paper = Color(red: 25/255, green: 22/255, blue: 30/255)
@@ -29,40 +28,113 @@ private enum DeckDrag: Equatable {
     }
 }
 
-private struct ReorderTarget: ViewModifier {
-    static let type = UTType(exportedAs: "dev.bunnyhop.deck-reorder")
+private struct DeckTouchTarget: UIViewRepresentable {
     let item: DeckDrag
-    @Binding var dragging: DeckDrag?
+    let tap: () -> Void
+    let edit: () -> Void
+    let receive: (DeckDrag) -> Void
+
+    final class Control: UIControl {
+        var target: DeckTouchTarget?
+        private var start = CGPoint.zero
+        private var moved = false
+        private var preview: UIView?
+        private weak var hovered: Control?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isAccessibilityElement = false
+            layer.cornerRadius = 10
+            addTarget(self, action: #selector(tapped), for: .touchUpInside)
+            let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+            hold.minimumPressDuration = 0.45
+            addGestureRecognizer(hold)
+        }
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        @objc private func tapped() { target?.tap() }
+        override var isHighlighted: Bool {
+            didSet { backgroundColor = isHighlighted ? UIColor.white.withAlphaComponent(0.08) : .clear }
+        }
+        private func dropTarget(at point: CGPoint, in window: UIWindow) -> Control? {
+            var hit = window.hitTest(point, with: nil)
+            while let view = hit {
+                if let control = view as? Control, let source = target, let destination = control.target,
+                   source.item.canMove(to: destination.item) { return control }
+                hit = view.superview
+            }
+            return nil
+        }
+        private func reset() {
+            preview?.removeFromSuperview(); preview = nil
+            hovered?.layer.borderWidth = 0; hovered = nil
+            moved = false
+        }
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil { reset() }
+        }
+        @objc private func held(_ gesture: UILongPressGestureRecognizer) {
+            guard let window else { reset(); return }
+            let point = gesture.location(in: window)
+            switch gesture.state {
+            case .began:
+                reset()
+                start = point
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            case .changed, .ended:
+                let dx = point.x - start.x, dy = point.y - start.y
+                moved = moved || hypot(dx, dy) > 8
+                if gesture.state == .ended {
+                    let drop = moved ? dropTarget(at: point, in: window)?.target : nil
+                    let edit = !moved
+                    reset()
+                    if let drop, let source = target { drop.receive(source.item) }
+                    else if edit { target?.edit() }
+                } else if moved {
+                    let rect = convert(bounds, to: window)
+                    if preview == nil, let image = window.resizableSnapshotView(from: rect, afterScreenUpdates: false, withCapInsets: .zero) {
+                        image.isUserInteractionEnabled = false; image.accessibilityElementsHidden = true
+                        image.alpha = 0.85; window.addSubview(image); preview = image
+                    }
+                    preview?.frame = rect.offsetBy(dx: dx, dy: dy)
+                    let next = dropTarget(at: point, in: window)
+                    if next !== hovered {
+                        hovered?.layer.borderWidth = 0; hovered = next
+                        next?.layer.borderColor = UIColor(HopColor.pink).cgColor
+                        next?.layer.borderWidth = 2
+                    }
+                }
+            default: reset()
+            }
+        }
+    }
+
+    func makeUIView(context: Context) -> Control { Control(frame: .zero) }
+    func updateUIView(_ control: Control, context: Context) { control.target = self }
+}
+
+private struct ReorderTarget<Actions: View>: ViewModifier {
+    let item: DeckDrag
+    let tap: () -> Void
     let move: (DeckDrag) -> Void
     let adjacent: (Int) -> Void
-    @State private var over = false
+    @ViewBuilder let actions: () -> Actions
+    @State private var editing = false
 
     func body(content: Content) -> some View {
         content
-            .onDrag {
-                dragging = item
-                let provider = NSItemProvider()
-                provider.registerDataRepresentation(forTypeIdentifier: Self.type.identifier, visibility: .ownProcess) { completion in
-                    completion(Data(), nil)
-                    return nil
-                }
-                return provider
-            }
-            .onDrop(of: [Self.type], isTargeted: $over) { _ in
-                guard let source = dragging, source.canMove(to: item) else { return false }
-                dragging = nil
-                withAnimation(.easeOut(duration: 0.15)) { move(source) }
-                return true
-            }
-            .scaleEffect(over && dragging?.canMove(to: item) == true ? 0.95 : 1)
+            .overlay(DeckTouchTarget(item: item, tap: tap, edit: { editing = true }, receive: move)
+                .accessibilityHidden(true))
+            .accessibilityAction(named: Text("Edit")) { editing = true }
             .accessibilityAction(named: Text("Move earlier")) { adjacent(-1) }
             .accessibilityAction(named: Text("Move later")) { adjacent(1) }
+            .confirmationDialog("Actions", isPresented: $editing, titleVisibility: .hidden, actions: actions)
     }
 }
 
+
 struct DeckView: View {
     @ObservedObject var store: DeckStore
-    @State private var dragging: DeckDrag?
     @State private var sheet: DeckSheet?
     @State private var deletion: Deletion?
     @State private var scannedLink: String?
@@ -147,22 +219,21 @@ struct DeckView: View {
                                 .background(selected ? HopColor.pink : HopColor.card, in: RoundedRectangle(cornerRadius: 10))
                         }
                         .id(page.id).buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
-                        .contextMenu {
-                            Button("Rename page") { show(.pageName(page)) }
-                            Button(page.live ? "Hide live tmux windows" : "Show live tmux windows") { store.setLive(page.id, !page.live) }
-                            if page.live { Button("Choose tmux session") { show(.source(page.id)) } }
-                            Button("Delete page", role: .destructive) {
-                                deletion = Deletion(title: "Delete " + page.name + "?", message: "This removes the page and its buttons.") { store.deletePage(page.id) }
-                            }
-                        }
-                        .modifier(ReorderTarget(item: .page(page.id), dragging: $dragging, move: { source in
+                        .modifier(ReorderTarget(item: .page(page.id), tap: { store.select(page.id) }, move: { source in
                             if case .page(let id) = source { store.movePage(id, to: page.id) }
                         }, adjacent: { offset in
                             let ids = store.layout.pages.map(\.id)
                             if let i = ids.firstIndex(of: page.id), ids.indices.contains(i + offset) {
                                 store.movePage(page.id, to: ids[i + offset])
                             }
-                        }))
+                        }) {
+                            Button("Rename page") { show(.pageName(page)) }
+                            Button(page.live ? "Hide live tmux windows" : "Show live tmux windows") { store.setLive(page.id, !page.live) }
+                            if page.live { Button("Choose tmux session") { show(.source(page.id)) } }
+                            Button("Delete page", role: .destructive) {
+                                deletion = Deletion(title: "Delete " + page.name + "?", message: "This removes the page and its buttons.") { store.deletePage(page.id) }
+                            }
+                        })
                     }
                     Button { show(.newPage) } label: {
                         HStack(spacing: 7) { Image(systemName: "plus"); if store.layout.pages.isEmpty { Text("Add your first page") } }
@@ -190,7 +261,7 @@ struct DeckView: View {
             LazyVGrid(columns: columns, alignment: .leading, spacing: 7) {
                 ForEach(buttons) { button in
                     tile(button, page: page, current: current)
-                        .modifier(ReorderTarget(item: .button(page.id, button.id), dragging: $dragging, move: { source in
+                        .modifier(ReorderTarget(item: .button(page.id, button.id), tap: { tap(button, on: page) }, move: { source in
                             if case .button(let owner, let route) = source, owner == page.id {
                                 store.moveButton(route, to: button.id, on: owner, visible: routes)
                             }
@@ -198,7 +269,7 @@ struct DeckView: View {
                             if let i = routes.firstIndex(of: button.id), routes.indices.contains(i + offset) {
                                 store.moveButton(button.id, to: routes[i + offset], on: page.id, visible: routes)
                             }
-                        }))
+                        }) { tileActions(button, on: page) })
                 }
                 Button { show(store.paired ? .add(page.id) : .setup(nil)) } label: {
                     Image(systemName: "plus").font(.title2).foregroundColor(HopColor.pink)
@@ -220,28 +291,38 @@ struct DeckView: View {
         switch button {
         case .pin(let pin):
             let active = current && page.live && store.snapshot.windows.contains { $0.id == pin.route && $0.active }
-            Button { store.tap(pin.route, source: pin.isTmux ? (pin.source ?? page.source) : nil, pinID: pin.id) } label: {
+            Button { tap(button, on: page) } label: {
                 HopTile(store: store, title: pin.name, subtitle: pin.isTmux ? pin.kind : nil,
                         app: pin.appID, active: active, activity: store.activity(for: pin))
             }
             .buttonStyle(.plain).accessibilityIdentifier("pin-" + pin.id.uuidString)
-            .contextMenu {
-                Button(pin.isTmux ? "Rename tmux window" : "Rename button") {
-                    if pin.isTmux { show(.windowName(pin.route, pin.name, pin.source ?? page.source, store.connectionID)) }
-                    else { show(.pinName(page.id, pin)) }
-                }
-                Button("Remove button", role: .destructive) {
-                    deletion = Deletion(title: "Remove " + pin.name + "?", message: "This removes its button from " + page.name + ".") { store.removePin(pin.id, from: page.id) }
-                }
-            }
         case .window(let window):
-            Button { store.tap(window.id, source: page.source) } label: {
+            Button { tap(button, on: page) } label: {
                 HopTile(store: store, title: window.name, subtitle: window.detail, app: nil,
                         active: window.active, activity: store.connected ? window.claudeStatus : nil)
             }.buttonStyle(.plain)
-            .contextMenu {
-                Button("Rename tmux window") { show(.windowName(window.id, window.name, page.source, store.connectionID)) }
+        }
+    }
+
+    private func tap(_ button: DeckButton, on page: DeckPage) {
+        switch button {
+        case .pin(let pin): store.tap(pin.route, source: pin.isTmux ? (pin.source ?? page.source) : nil, pinID: pin.id)
+        case .window(let window): store.tap(window.id, source: page.source)
+        }
+    }
+
+    @ViewBuilder private func tileActions(_ button: DeckButton, on page: DeckPage) -> some View {
+        switch button {
+        case .pin(let pin):
+            Button(pin.isTmux ? "Rename tmux window" : "Rename button") {
+                if pin.isTmux { show(.windowName(pin.route, pin.name, pin.source ?? page.source, store.connectionID)) }
+                else { show(.pinName(page.id, pin)) }
             }
+            Button("Remove button", role: .destructive) {
+                deletion = Deletion(title: "Remove " + pin.name + "?", message: "This removes its button from " + page.name + ".") { store.removePin(pin.id, from: page.id) }
+            }
+        case .window(let window):
+            Button("Rename tmux window") { show(.windowName(window.id, window.name, page.source, store.connectionID)) }
         }
     }
 
