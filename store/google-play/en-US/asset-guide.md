@@ -5,7 +5,7 @@ Paste the contents of `short-description.txt` and `full-description.txt` into th
 | Play Console field | File | Suggested alt text |
 | --- | --- | --- |
 | App icon | `app-icon.png` | Cream rabbit leaping across a raspberry background. |
-| Feature graphic | `feature-graphic.png` | “Hop between Mac windows.” A ribbon curves from a shortcut key to two windows. |
+| Feature graphic | `feature-graphic.png` | A cream rabbit leaps from a dotted trail beside the name bunnyhop and the lines “hop between mac windows.” and “dictate into any app.” |
 
 Upload the files from `phone`, `tablet-7` and `tablet-10` in the matching screenshot slots, in numerical order. Each set shows the same features at that display size.
 
