@@ -1,0 +1,11 @@
+Your project notes are in one window, your browser preview is in another, and a build is running in tmux. Give each one a button on your Android phone. Tap the one you want and bunnyhop brings it forward on your Mac.
+
+Make a page for each project, or keep separate pages for work and home. Pin an open Mac app, a particular browser window, an iTerm tab or an individual tmux window. Drag buttons and page tabs into the order you use them.
+
+A live tmux page follows the windows in a session as you open, close or rename them. You can rename a window from your phone. Activity dots show when a supported Claude Code session is working, ready or waiting for your input.
+
+Pin a Codex chat to jump back into a conversation and see whether it’s working or ready. Slack buttons can open a channel, your To-dos or unread threads.
+
+If you use Superwhisper, the Dictate button starts recording on your Mac and puts the text wherever your cursor is. Tap to start and finish, or hold the button while you speak. You can also choose to send Return after dictation.
+
+You’ll need the bunnyhop menu bar companion on a Mac running macOS 13 or later. Connect both devices to the same local network, then scan the pairing code from the Mac menu bar. Your phone connects directly to your Mac over an encrypted connection. No bunnyhop account is required.
