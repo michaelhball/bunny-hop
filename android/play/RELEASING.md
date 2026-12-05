@@ -25,3 +25,7 @@ Increment Android’s version code and the last part of the version name. Add te
 Android CI validates the tag and release notes, builds the bundle, and runs its emulator tests. The `play-internal` environment signs the tested bundle and publishes it with those notes to Google Play’s internal track. A push to `main` runs tests only. A rerun of an already published version checks the notes and keeps the existing release.
 
 The environment uses GitHub OIDC and an app-scoped Google Play testing publisher. It holds the Play upload keystore and its password as encrypted environment secrets. Google Play delivers updates to opted-in accounts. [Google Play internal testing](https://support.google.com/googleplay/android-developer/answer/9845334?hl=en)
+
+## Feature graphic
+
+Upload `android/play/listing/feature-graphic.png` as the store listing’s feature graphic. Google Play takes a 1024 × 500 px JPEG or PNG without transparency. To change the tagline or layout, edit `android/play/generate-feature-graphic.swift` and run it from the repository root with `xcrun swift android/play/generate-feature-graphic.swift`. The script rewrites the PNG and its all-vector SVG source from the bunny in `design/icons/lift-off.svg`, with the name set in Fredoka and the tagline in DM Sans, both from `design/fonts`.
