@@ -3,6 +3,7 @@ package dev.bunnyhop
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -10,6 +11,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -292,6 +294,7 @@ class DeckActivity : Activity() {
         if (next != Guide.LATER) guideBody.addView(button("Set up later") {
             deck.pauseFirstHop(true); updateGuide()
         }.apply { setTextColor(pink); background = background(paper) }, guideRow())
+        if (intro) guideBody.addView(button("Privacy policy", paper, ::openPrivacyPolicy), guideRow())
     }
 
     private fun guideRow() = params().apply { topMargin = dp(8) }
@@ -1029,7 +1032,17 @@ class DeckActivity : Activity() {
             .setView(ScrollView(this).apply { addView(body) }).setPositiveButton("Done", null).create()
         body.addView(button("Pair Mac") { dialog.dismiss(); pairingMenu() })
         if (mac != null) body.addView(button("Connection details") { dialog.dismiss(); connectionDetails() })
+        body.addView(button("Privacy policy", click = ::openPrivacyPolicy))
         dialog.show()
+    }
+
+    private fun openPrivacyPolicy() {
+        val url = getString(R.string.privacy_policy_url)
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        } catch (_: ActivityNotFoundException) {
+            message("Privacy policy", url)
+        }
     }
     private fun connectionDetails() {
         val connection = mac ?: return
@@ -1277,8 +1290,12 @@ class DeckActivity : Activity() {
     }
 
     private fun pairingMenu() {
-        menu("Pair Mac", listOf("Scan Mac QR code", "Paste pairing link")) { i ->
-            if (i == 0) scanMac() else pastePairingLink()
+        menu("Pair Mac", listOf("Scan Mac QR code", "Paste pairing link", "Privacy policy")) { i ->
+            when (i) {
+                0 -> scanMac()
+                1 -> pastePairingLink()
+                2 -> openPrivacyPolicy()
+            }
         }
     }
     private fun pastePairingLink() = input("Paste Mac pairing link", hint = "bunnyhop://pair?…") { confirmPair(it) }
