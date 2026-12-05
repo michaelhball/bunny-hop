@@ -1,0 +1,70 @@
+name: Play listing screenshots
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  icons:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Read the sample apps’ icons through the Mac companion
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          from mac.iterm_focus import ScriptWorker
+          worker = ScriptWorker(Path("mac/mac_apps.js"))
+          try:
+              ids = ["com.apple.Safari", "com.apple.Notes", "com.apple.finder", "com.apple.Terminal"]
+              icons = {app: worker.call({"op": "icon", "app": app}) for app in ids}
+              assert all(icon["png"] for icon in icons.values())
+              Path("mac-icons.json").write_text(json.dumps(icons))
+          finally:
+              worker.close()
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: mac-icons
+          path: mac-icons.json
+          retention-days: 1
+  capture:
+    needs: icons
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c
+      - run: ./gradlew --no-daemon assembleDebug
+        working-directory: android
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: mac-icons
+      - name: Enable emulator acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Capture the Android app at phone and tablet sizes
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d
+        env:
+          ANDROID_SERIAL: emulator-5554
+        with:
+          api-level: 35
+          arch: x86_64
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
+          script: python3 -m android.tests.capture_listing
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: play-screenshots
+          path: android/app/build/play-screenshots/
+          if-no-files-found: error
+          retention-days: 7
