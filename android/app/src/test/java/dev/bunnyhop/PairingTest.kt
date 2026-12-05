@@ -11,6 +11,13 @@ class PairingTest {
             assertTrue(runCatching { Pairing.parse(link.replace("192.168.1.8", host)) }.isFailure)
         }
     }
+    @Test fun remoteAddressesMustBeOnAnAttachedNetwork() {
+        assertTrue(Pairing.canContactOnLan("10.0.2.2"))
+        assertTrue(Pairing.canContactOnLan("192.168.1.8"))
+        assertFalse(Pairing.canContactOnLan("127.0.0.1"))
+        assertFalse(Pairing.canContactOnLan("203.0.113.82"))
+    }
+
     @Test fun rejectsMalformedTargets() {
         for (invalid in listOf(link.replace("47832", "65536"), link.replace("192.168.1.8", "example.com"),
                 link.replace("bunnyhop:", "http:"), link + "&host=127.0.0.1", link + "#fragment", link.dropLast(1))) {

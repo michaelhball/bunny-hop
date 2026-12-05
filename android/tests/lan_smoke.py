@@ -603,7 +603,6 @@ def run():
                 wait_for_text("Retry")
                 wait_for_text(label)
                 server.unavailable = False
-                tap("Retry")
                 wait_for_text(label + ", Codex Working")
                 devices.revoke()
                 wait_for_text("Disconnected by Mac. Pair again to reconnect.")

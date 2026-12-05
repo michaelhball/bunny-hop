@@ -8,7 +8,11 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
+import java.net.Inet4Address
+import java.net.NetworkInterface
 import java.net.URL
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -34,7 +38,33 @@ data class Pairing(val host: String, val port: Int, val fingerprint: String, val
                 parts.first().toInt() in 1..223 && parts.first() != "127"
         }
 
+        fun canContactOnLan(host: String): Boolean {
+            if (!isLanHost(host)) return false
+            val bytes = host.split('.').map(String::toInt)
+            if (bytes[0] == 10 || bytes[0] == 172 && bytes[1] in 16..31 ||
+                bytes[0] == 192 && bytes[1] == 168 || bytes[0] == 169 && bytes[1] == 254 ||
+                bytes[0] == 100 && bytes[1] in 64..127) return true
+            val target = bytes.fold(0) { address, octet -> (address shl 8) or octet }
+            // Managed Wi-Fi sometimes uses public addresses. In that case the
+            // actual local interface must put the Mac on its attached subnet.
+            return runCatching {
+                NetworkInterface.getNetworkInterfaces().asSequence().any { network ->
+                    network.isUp && !network.isLoopback && !network.isPointToPoint &&
+                        listOf("wlan", "wifi", "eth", "en").any(network.name::startsWith) &&
+                        network.interfaceAddresses.any { address ->
+                            val prefix = address.networkPrefixLength.toInt()
+                            if (address.address !is Inet4Address || prefix !in 1..32) false
+                            else {
+                                val local = address.address.address.fold(0) { ip, b -> (ip shl 8) or (b.toInt() and 255) }
+                                (local xor target) ushr (32 - prefix) == 0
+                            }
+                        }
+                }
+            }.getOrDefault(false)
+        }
+
         fun parse(input: String): Pairing {
+            require(input.length <= 512)
             val uri = URI(input.trim())
             require(uri.scheme == "bunnyhop" && uri.rawAuthority == "pair" && uri.path.isNullOrEmpty() && uri.fragment == null)
             val fields = uri.rawQuery.orEmpty().split('&').map { it.split('=', limit = 2) }
@@ -42,7 +72,7 @@ data class Pairing(val host: String, val port: Int, val fingerprint: String, val
             val args = fields.associate { it[0] to it[1] }
             val host = args["host"].orEmpty()
             require(isLanHost(host))
-            val port = args["port"]?.toIntOrNull()
+            val port = args["port"]?.takeIf { it.matches(Regex("[0-9]{1,5}")) }?.toIntOrNull()
             require(port in 1..65535)
             val fp = args["fp"].orEmpty()
             val invite = args["invite"].orEmpty()
@@ -93,6 +123,11 @@ class MacConnection private constructor(private val url: String, private val tok
 
     fun request(path: String, post: Boolean = false, source: String = "", body: JSONObject? = null,
                 tmuxSession: String = "", codexIDs: List<String> = emptyList()): JSONObject {
+        require(Pairing.canContactOnLan(host)) { "Connect to the Mac’s local network and retry." }
+        require(path.length <= 1024 && path.startsWith("/") && !path.contains("//") &&
+            !path.contains("..") && path.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "/-.@\$_:" }) {
+            "Invalid Mac action."
+        }
         val conn = URL(url + path).openConnection() as HttpsURLConnection
         try {
             conn.sslSocketFactory = sockets
@@ -126,7 +161,7 @@ class MacConnection private constructor(private val url: String, private val tok
             val status = conn.responseCode
             cipherSuite = conn.cipherSuite
             val stream = if (status == 200) conn.inputStream else conn.errorStream
-            val result = stream?.bufferedReader()?.use { JSONObject(it.readText()) }
+            val result = stream?.use { readReply(it, conn.contentLengthLong) }
                 ?: throw MacError("Mac returned HTTP $status", status)
             if (status != 200) throw MacError(result.optString("error", "Mac returned HTTP $status"), status)
             return result
@@ -135,6 +170,20 @@ class MacConnection private constructor(private val url: String, private val tok
 
     companion object {
         private const val ALIAS = "bunny-hop-mac"
+        private const val MAX_REPLY_BYTES = 4 * 1024 * 1024
+
+        private fun readReply(stream: InputStream, declared: Long): JSONObject {
+            if (declared > MAX_REPLY_BYTES) throw IOException("The Mac response is too large.")
+            val output = ByteArrayOutputStream(declared.coerceIn(256, 8192).toInt())
+            val chunk = ByteArray(8192)
+            while (true) {
+                val n = stream.read(chunk)
+                if (n < 0) break
+                if (n > MAX_REPLY_BYTES - output.size()) throw IOException("The Mac response is too large.")
+                output.write(chunk, 0, n)
+            }
+            return JSONObject(output.toString("UTF-8"))
+        }
         private fun key(): SecretKey {
             val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }

@@ -109,14 +109,18 @@ class LANHandler(Handler):
         return name if re.fullmatch(r"[ -~]{1,64}", name) else ""
 
     def authorized(self):
-        value = self.headers.get("Authorization", "")
+        values = self.headers.get_all("Authorization", [])
+        value = values[0] if len(values) == 1 else ""
         return value.startswith("Bearer ") and self.server.devices.accepts(value[7:].encode(), self.model())
 
     def do_POST(self):
         if self.path != "/pair":
             return super().do_POST()
         self.close_connection = True
-        value = self.headers.get("Authorization", "")
+        if "Transfer-Encoding" in self.headers or self.headers.get_all("Content-Length", ["0"]) != ["0"]:
+            return self.reply(400, {"error": "Pairing does not take a request body."})
+        values = self.headers.get_all("Authorization", [])
+        value = values[0] if len(values) == 1 else ""
         token = self.server.devices.redeem(value[5:].encode(), self.model()) if value.startswith("Pair ") else None
         if not token:
             return self.reply(401, {"error": "Pairing code expired or already used. Show a new QR code on the Mac."})
@@ -130,11 +134,25 @@ class LANServer(ThreadingHTTPServer):
         self.context, self.devices, self.deck = context, devices, deck
         self.on_pair = None
         self.slots = threading.BoundedSemaphore(32)
+        self.interfaces = {}
+        self.refresh_interfaces_at = 0
         super().__init__(address, LANHandler)
 
     def verify_request(self, request, address):
-        # A forwarded Android debugging connection arrives from loopback.
-        return not ipaddress.IPv4Address(address[0]).is_loopback
+        peer = ipaddress.IPv4Address(address[0])
+        if peer.is_loopback:
+            return False
+        # The wildcard socket survives Wi-Fi changes. Authorize its actual destination
+        # and peer before TLS, using the same physical interfaces as the pairing QR.
+        now = time.monotonic()
+        if now >= self.refresh_interfaces_at:
+            try:
+                self.interfaces = current_interfaces()
+            except ValueError:
+                self.interfaces = {}
+            self.refresh_interfaces_at = now + 2
+        endpoint = self.interfaces.get(request.getsockname()[0])
+        return endpoint is not None and peer in endpoint[1]
 
     def process_request(self, request, address):
         if not self.slots.acquire(blocking=False):
@@ -174,8 +192,8 @@ def identity(root):
     return context, hashlib.sha256(ssl.PEM_cert_to_DER_cert(cert)).hexdigest()
 
 
-def lan_addresses(config):
-    """Read assigned addresses on active Mac Ethernet and Wi-Fi interfaces."""
+def lan_interfaces(config):
+    """Map each active physical IPv4 address to its interface and directly attached subnet."""
     networks = {}
     for block in re.split(r"\n(?=\S)", config):
         header = re.match(r"(en\d+): flags=\w+<([^>]+)>", block)
@@ -183,20 +201,29 @@ def lan_addresses(config):
             continue
         if re.search(r"^\s*status:\s+inactive\s*$", block, re.MULTILINE):
             continue
-        for value in re.findall(r"^\s+inet ([\d.]+)\s", block, re.MULTILINE):
-            ip = ipaddress.IPv4Address(value)
-            if not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_reserved):
-                networks.setdefault(value, header[1])
+        for value, mask in re.findall(r"^\s+inet ([\d.]+)\s+netmask (0x[0-9a-fA-F]+|[\d.]+)", block, re.MULTILINE):
+            try:
+                ip = ipaddress.IPv4Address(value)
+                mask = str(ipaddress.IPv4Address(int(mask, 16))) if mask.startswith("0x") else mask
+                subnet = ipaddress.IPv4Network((value, mask), strict=False)
+            except ValueError:
+                continue
+            if subnet.prefixlen and not (ip.is_loopback or ip.is_unspecified or ip.is_multicast or ip.is_reserved):
+                networks.setdefault(value, (header[1], subnet))
     return networks
 
 
-def current_addresses():
+def current_interfaces():
     try:
         result = subprocess.run(["/sbin/ifconfig", "-a", "inet"], capture_output=True,
                                 text=True, check=True, timeout=3)
     except (OSError, subprocess.SubprocessError) as exc:
         raise ValueError("Could not read the Mac’s local network addresses. Try pairing again.") from exc
-    return lan_addresses(result.stdout)
+    return lan_interfaces(result.stdout)
+
+
+def current_addresses():
+    return {address: interface for address, (interface, _) in current_interfaces().items()}
 
 
 def pairing_networks(devices, fingerprint):
@@ -228,8 +255,8 @@ def main():
                     if command.strip() == "pair":
                         emit(networks=pairing_networks(devices, fingerprint))
                     elif command.strip() == "revoke":
-                        devices.revoke()
                         with deck.action_lock:
+                            devices.revoke()
                             deck.dictation.close()
                         emit(ready=True, **devices.status())
                     elif command.strip() == "status":

@@ -441,6 +441,10 @@ class Handler(BaseHTTPRequestHandler):
             if post:
                 response = {}
                 with self.server.deck.action_lock:
+                    # A queued or partially read request can outlive a Mac-side disconnect.
+                    if not self.authorized():
+                        self.close_connection = True
+                        return self.reply(401, {"error": "The Mac disconnected this phone."})
                     if pinned:
                         response["name"] = self.server.deck.rename_window(pinned[2], data["name"], source, pinned[1], session)
                     elif rename:

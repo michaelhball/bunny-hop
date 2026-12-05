@@ -7,7 +7,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from mac import companion, conversations
 from mac.bunny_hop import Deck
@@ -33,7 +33,17 @@ en6: flags=8823<UP,BROADCAST,SIMPLEX,MULTICAST>
 en7: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST>
     inet 10.7.0.8 netmask 0xffffff00 broadcast 10.7.0.255
     status: inactive"""
-        self.assertEqual(companion.lan_addresses(snapshot), {"192.168.10.3": "en0", "10.5.0.8": "en5"})
+        interfaces = companion.lan_interfaces(snapshot)
+        self.assertEqual({ip: entry[0] for ip, entry in interfaces.items()}, {"192.168.10.3": "en0", "10.5.0.8": "en5"})
+        with patch.object(companion, "current_interfaces", return_value=interfaces), \
+             companion.LANServer(("127.0.0.1", 0), None, None, None) as server:
+            request = Mock()
+            request.getsockname.return_value = ("192.168.10.3", 47832)
+            self.assertTrue(server.verify_request(request, ("192.168.10.70", 50000)))
+            self.assertFalse(server.verify_request(request, ("203.0.113.8", 50000)))
+            self.assertFalse(server.verify_request(request, ("10.77.0.2", 50000)))
+            request.getsockname.return_value = ("10.77.0.1", 47832)
+            self.assertFalse(server.verify_request(request, ("192.168.10.70", 50000)))
 
     def test_no_physical_network_cannot_issue_invite(self):
         devices = companion.Devices(Path("unused-test-devices"))
@@ -47,7 +57,6 @@ en7: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST>
         with companion.LANServer(("127.0.0.1", 0), None, None, None) as server:
             self.assertFalse(server.verify_request(None, ("127.0.0.1", 1234)))
             self.assertFalse(server.verify_request(None, ("127.0.0.2", 1234)))
-            self.assertTrue(server.verify_request(None, ("192.168.1.30", 1234)))
 
     def test_one_phone_survives_upgrade_and_disconnect_revokes_it(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -117,6 +126,7 @@ en7: flags=8863<UP,BROADCAST,RUNNING,SIMPLEX,MULTICAST>
                     first = devices.issue()
                     invite = devices.issue()
                     self.assertEqual(send("POST", "/pair", "Pair " + first)[0], 401)
+                    self.assertEqual(send("POST", "/pair", "Pair " + invite, {"Content-Length": "1"})[0], 400)
                     code, response = send("POST", "/pair", "Pair " + invite)
                     self.assertEqual(code, 200)
                     token = response["token"]

@@ -51,6 +51,12 @@ class BridgeTest(unittest.TestCase):
             self.assertEqual(self.send("GET", "/state", headers=headers)[1]["codexActivity"], {chat: "busy"})
             snapshot.assert_called_once_with({chat})
 
+    def test_action_rechecks_pairing_when_it_reaches_the_front_of_the_queue(self):
+        with patch.object(bridge.Handler, "authorized", side_effect=[True, False]), \
+             patch.object(self.server.deck, "action") as action:
+            self.assertEqual(self.send("POST", "/mic")[0], 401)
+            action.assert_not_called()
+
     def test_tap_during_slow_refresh(self):
         reading, release = threading.Event(), threading.Event()
 
