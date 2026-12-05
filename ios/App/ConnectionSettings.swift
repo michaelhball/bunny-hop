@@ -26,7 +26,7 @@ struct ConnectionSettings: View {
                             Text(store.connected ? "Connected" : "Mac unavailable")
                             Spacer(); Text(host).foregroundColor(.secondary)
                         }
-                        if !store.connectionNotice.isEmpty { Text(store.connectionNotice).font(.footnote) }
+                        if !store.connectionNotice.isEmpty { Text(store.connectionNotice).font(HopFont.text(.footnote)) }
                         HStack { Text("Security"); Spacer(); Text("Pinned TLS").foregroundColor(.secondary) }
                         Button("Reconnect") { store.retry() }
                         Button("Change Mac address") { editingAddress = true }
@@ -37,7 +37,7 @@ struct ConnectionSettings: View {
                 if !store.paired || showPair {
                     if let invite {
                         Section("Confirm Mac") {
-                            Label(invite.host, systemImage: "desktopcomputer").font(.headline)
+                            Label(invite.host, systemImage: "desktopcomputer").font(HopFont.text(.headline, .semibold))
                             Text("Check that the code came from the bunny in your Mac’s menu bar.")
                             Button(pairing ? "Pairing…" : "Pair with this Mac") { establish(invite) }.disabled(pairing)
                             Button("Use a different code") { self.invite = nil; problem = "" }.disabled(pairing)

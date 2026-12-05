@@ -130,7 +130,11 @@ class DeckActivity : Activity() {
         }
         setContentView(root)
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val title = label(getString(R.string.app_name), 32).apply { setTypeface(typeface, Typeface.BOLD) }
+        // Fredoka sets the name bunnyhop and nothing else. Its weight axis gives the brand's semibold.
+        val title = label(getString(R.string.app_name), 32).apply {
+            typeface = resources.getFont(R.font.fredoka)
+            setFontVariationSettings("'wght' 600")
+        }
         title.maxLines = 1
         title.ellipsize = TextUtils.TruncateAt.END
         val brand = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }

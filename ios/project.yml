@@ -14,6 +14,16 @@ targets:
       - App
       - Connection
       - Assets.xcassets
+      - path: ../design/fonts/Fredoka-Variable.ttf
+        buildPhase: resources
+      - path: ../design/fonts/DMSans-Regular.ttf
+        buildPhase: resources
+      - path: ../design/fonts/DMSans-Medium.ttf
+        buildPhase: resources
+      - path: ../design/fonts/DMSans-SemiBold.ttf
+        buildPhase: resources
+      - path: ../design/fonts/DMSans-Bold.ttf
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.bunnyhop.ios

@@ -76,7 +76,7 @@ struct SourcePicker: View {
                 HStack {
                     VStack(alignment: .leading) {
                         Text(tab.sessionName ?? tab.name).foregroundColor(.primary)
-                        if let location = tab.location { Text(location).font(.footnote).foregroundColor(.secondary) }
+                        if let location = tab.location { Text(location).font(HopFont.text(.footnote)).foregroundColor(.secondary) }
                     }
                     Spacer()
                     if tab.id == marked {
@@ -105,7 +105,7 @@ struct AddPinView: View {
                         try await store.entries("/tabs", key: "tabs").filter { UUID(uuidString: $0.id) != nil }
                     }, item: { tab in
                         Button { add(DeckPin(name: tab.name, kind: "iTerm tab", route: "/tab/" + tab.id)) } label: {
-                            VStack(alignment: .leading) { Text(tab.name); if let location = tab.location { Text(location).font(.footnote).foregroundColor(.secondary) } }
+                            VStack(alignment: .leading) { Text(tab.name); if let location = tab.location { Text(location).font(HopFont.text(.footnote)).foregroundColor(.secondary) } }
                         }
                     }, extra: { EmptyView() })
                 } label: { Label("iTerm tab", systemImage: "terminal") }
@@ -176,7 +176,7 @@ private struct MacAppTargets: View {
                     Button { edit(DraftPin(initial: window.entry.name, kind: app.name + " window", route: route + "/" + window.id)) } label: {
                         VStack(alignment: .leading) {
                             Text(window.entry.name)
-                            if let number = window.duplicateNumber { Text("Window " + String(number)).font(.footnote).foregroundColor(.secondary) }
+                            if let number = window.duplicateNumber { Text("Window " + String(number)).font(HopFont.text(.footnote)).foregroundColor(.secondary) }
                         }
                     }
                 }, extra: { EmptyView() })
@@ -204,14 +204,14 @@ private struct MacAppTargets: View {
                             Button { add(DeckPin(name: chat.name, kind: "Codex chat", route: "/chat/codex/" + chat.id)) } label: {
                                 VStack(alignment: .leading, spacing: 3) {
                                     if chat.pinnedProjectID != nil, let project = chat.project {
-                                        Label(project, systemImage: "folder").font(.caption).foregroundColor(.secondary)
+                                        Label(project, systemImage: "folder").font(HopFont.text(.caption)).foregroundColor(.secondary)
                                     }
                                     HStack {
                                         if chat.pinned == true { Image(systemName: "pin.fill").accessibilityLabel("Pinned") }
                                         Text(chat.name).foregroundColor(.primary)
                                     }
                                     if chat.pinnedProjectID == nil, let project = chat.project, !project.isEmpty {
-                                        Text(project).font(.footnote).foregroundColor(.secondary)
+                                        Text(project).font(HopFont.text(.footnote)).foregroundColor(.secondary)
                                     }
                                 }
                             }
@@ -288,7 +288,7 @@ private struct TmuxPinPicker: View {
             } label: {
                 VStack(alignment: .leading) {
                     Text(window.name)
-                    Text(window.pinRoute == nil ? "Update bunnyhop on your Mac to pin this window." : window.detail).font(.footnote).foregroundColor(.secondary)
+                    Text(window.pinRoute == nil ? "Update bunnyhop on your Mac to pin this window." : window.detail).font(HopFont.text(.footnote)).foregroundColor(.secondary)
                 }
             }.disabled(TmuxSource.sessionKey(from: window.pinRoute) == nil)
         }, extra: { Button("Choose another tmux session") { choosing = true } })

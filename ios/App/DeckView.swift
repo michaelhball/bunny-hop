@@ -139,6 +139,8 @@ struct DeckView: View {
     @State private var deletion: Deletion?
     @State private var scannedLink: String?
     @Environment(\.dynamicTypeSize) private var typeSize
+    // Scales the name with Dynamic Type from the large title's default 34 pt.
+    @ScaledMetric(relativeTo: .largeTitle) private var nameSize: CGFloat = 34
     private func show(_ content: SheetContent) { sheet = DeckSheet(content: content) }
     private var connectionLabel: String { store.connected ? "Connected to Mac" : store.paired ? "Mac disconnected" : "Mac unpaired" }
     private var intro: Bool {
@@ -156,7 +158,7 @@ struct DeckView: View {
                     Image(uiImage: image).resizable().frame(width: 34, height: 34)
                         .clipShape(RoundedRectangle(cornerRadius: 8)).accessibilityHidden(true)
                 }
-                Text("bunnyhop").font(.largeTitle.bold()).lineLimit(1).minimumScaleFactor(0.65)
+                Text("bunnyhop").font(Font(HopFont.name(size: nameSize) as CTFont)).lineLimit(1).minimumScaleFactor(0.65)
                 Circle().fill(store.connected ? HopColor.green : HopColor.muted)
                     .frame(width: 10, height: 10).accessibilityLabel(connectionLabel)
                 Spacer()
@@ -168,7 +170,7 @@ struct DeckView: View {
             if !store.connectionNotice.isEmpty || !store.actionNotice.isEmpty {
                 HStack {
                     Text(store.actionNotice.isEmpty ? store.connectionNotice : store.actionNotice)
-                        .font(.footnote).foregroundColor(HopColor.muted)
+                        .font(HopFont.text(.footnote)).foregroundColor(HopColor.muted)
                     Spacer()
                     if store.paired && !store.connected { Button("Retry") { store.retry() }.buttonStyle(.bordered) }
                     else if !store.actionNotice.isEmpty {
@@ -218,7 +220,7 @@ struct DeckView: View {
                     ForEach(store.layout.pages) { page in
                         let selected = store.layout.selected == page.id
                         Button { store.select(page.id) } label: {
-                            Text(page.name).font(.subheadline.weight(.semibold)).lineLimit(1).padding(.horizontal, 13)
+                            Text(page.name).font(HopFont.text(.subheadline, .semibold)).lineLimit(1).padding(.horizontal, 13)
                                 .frame(minHeight: 44).foregroundColor(selected ? HopColor.paper : .white)
                                 .background(selected ? HopColor.pink : HopColor.card, in: RoundedRectangle(cornerRadius: 10))
                         }
@@ -241,7 +243,7 @@ struct DeckView: View {
                     }
                     Button { show(.newPage) } label: {
                         HStack(spacing: 7) { Image(systemName: "plus"); if store.layout.pages.isEmpty { Text("Add your first page") } }
-                            .font(.subheadline.weight(.semibold)).padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
+                            .font(HopFont.text(.subheadline, .semibold)).padding(.horizontal, 12).frame(minWidth: 44, minHeight: 44)
                             .background(HopColor.card, in: RoundedRectangle(cornerRadius: 10))
                     }.buttonStyle(.plain).accessibilityLabel("Add a page").accessibilityIdentifier("add-page")
                 }
@@ -257,7 +259,7 @@ struct DeckView: View {
         return ScrollView {
             if let guide = store.layout.firstHop, !guide.paused, page.pins.contains(where: { $0.id == guide.pinID }) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Try your first hop").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+                    Text("Try your first hop").font(HopFont.text(.title2, .bold)).accessibilityAddTraits(.isHeader)
                     Text("Tap your new button to bring the app forward on your Mac.").foregroundColor(HopColor.muted)
                     Button("Set up later") { store.editFirstHop { $0.paused = true } }.frame(minHeight: 44)
                 }.frame(maxWidth: .infinity, alignment: .leading)
@@ -276,14 +278,14 @@ struct DeckView: View {
                         }) { tileActions(button, on: page) })
                 }
                 Button { show(store.paired ? .add(page.id) : .setup(nil)) } label: {
-                    Image(systemName: "plus").font(.title2).foregroundColor(HopColor.pink)
+                    Image(systemName: "plus").font(HopFont.text(.title2)).foregroundColor(HopColor.pink)
                         .frame(maxWidth: .infinity, minHeight: 78)
                         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(HopColor.muted, style: StrokeStyle(lineWidth: 1, dash: [5,4])))
                 }.buttonStyle(.plain).accessibilityLabel("Add a button").accessibilityIdentifier("add-button")
             }
             if current && page.live {
                 if let notice = store.snapshot.notice, !notice.isEmpty {
-                    Text(notice).font(.footnote).foregroundColor(HopColor.muted).padding(.top, 8)
+                    Text(notice).font(HopFont.text(.footnote)).foregroundColor(HopColor.muted).padding(.top, 8)
                 }
                 if store.snapshot.chooseSource || (!store.connected && page.source == TmuxSource()) {
                     Button("Choose tmux session") { show(store.paired ? .source(page.id) : .setup(nil)) }.buttonStyle(.bordered).controlSize(.large)
@@ -365,10 +367,10 @@ struct HopTile: View {
         HStack(spacing: 8) {
             if let app { MacAppIcon(store: store, app: app) }
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.headline).foregroundColor(active ? HopColor.pink : .white).lineLimit(3)
-                if let subtitle { Text(subtitle).font(.caption).foregroundColor(HopColor.muted).lineLimit(2) }
+                Text(title).font(HopFont.text(.headline, .semibold)).foregroundColor(active ? HopColor.pink : .white).lineLimit(3)
+                if let subtitle { Text(subtitle).font(HopFont.text(.caption)).foregroundColor(HopColor.muted).lineLimit(2) }
                 if let activity, let status = activityLabel(activity) {
-                    HStack(spacing: 4) { Circle().fill(status.1).frame(width: 7, height: 7); Text(status.0).font(.caption.weight(.medium)) }
+                    HStack(spacing: 4) { Circle().fill(status.1).frame(width: 7, height: 7); Text(status.0).font(HopFont.text(.caption, .medium)) }
                         .foregroundColor(status.1).accessibilityElement(children: .ignore)
                         .accessibilityLabel((app == "com.openai.codex" ? "Codex " : "Claude ") + status.0)
                 }
@@ -435,6 +437,9 @@ private struct DictateControl: UIViewRepresentable {
         style.title = active ? (store.holdToDictate ? "Release to finish" : "Finish dictation") : (store.holdToDictate ? "Hold to dictate" : "Dictate")
         style.image = UIImage(systemName: active ? "waveform" : "mic.fill")
         style.imagePadding = 7; style.cornerStyle = .fixed; style.background.cornerRadius = 13
+        style.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer {
+            var attributes = $0; attributes.font = HopFont.uiText(.body, .semibold); return attributes
+        }
         style.baseBackgroundColor = UIColor(HopColor.pink); style.baseForegroundColor = UIColor(HopColor.paper)
         control.configuration = style; control.isEnabled = store.connected
         control.accessibilityHint = "Record with Superwhisper on your Mac"

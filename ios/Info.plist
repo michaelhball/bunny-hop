@@ -22,6 +22,7 @@
     <key>NSLocalNetworkUsageDescription</key><string>Find and reconnect to your paired Mac so your buttons can switch windows.</string>
     <key>NSCameraUsageDescription</key><string>Scan the pairing code shown by bunnyhop on your Mac.</string>
     <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
+    <key>UIAppFonts</key><array><string>Fredoka-Variable.ttf</string><string>DMSans-Regular.ttf</string><string>DMSans-Medium.ttf</string><string>DMSans-SemiBold.ttf</string><string>DMSans-Bold.ttf</string></array>
     <key>UILaunchScreen</key><dict/>
     <key>UISupportedInterfaceOrientations</key>
     <array>

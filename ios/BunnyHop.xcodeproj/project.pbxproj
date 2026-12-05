@@ -7,20 +7,27 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		04F595AF6388AFD77D6DACA5 /* HopFontTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0DA84E4D04045BC01F261C5A /* HopFontTests.swift */; };
+		14CE317047B75077E2227742 /* Fredoka-Variable.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 6A347A90B0CBBC477C258516 /* Fredoka-Variable.ttf */; };
+		1A4A3E6883A3D5FB271DC90C /* DMSans-Medium.ttf in Resources */ = {isa = PBXBuildFile; fileRef = D59C179BED2CE64BB19C8D8E /* DMSans-Medium.ttf */; };
 		1D8A14E5AF603567A49F3478 /* MacDiscovery.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68396974297A8D0C4651C052 /* MacDiscovery.swift */; };
 		2117D93A320833128A17E1EE /* DeckPickers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A1EA7DED5DF121066DA8CFD /* DeckPickers.swift */; };
 		278D3EFC56927070BE967087 /* PairingInvite.swift in Sources */ = {isa = PBXBuildFile; fileRef = 50D711985FA7956287946FE1 /* PairingInvite.swift */; };
 		3FBD2639A7EA4271D2DBA477 /* FirstHopView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A8F65769D625AA3E5F8CC14 /* FirstHopView.swift */; };
 		42165BB863F1C7E9A757CEC7 /* DeckModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7DFF179AFE20C5A8265F0830 /* DeckModels.swift */; };
+		44B8A333EEF0A0850D2134B6 /* DMSans-Regular.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 1DB9695EF7EA0F8828F6CF4A /* DMSans-Regular.ttf */; };
 		4D3A96DFDA1A2E5ACEA4A228 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BD2703EE9CAB7316E6194EE7 /* Assets.xcassets */; };
 		4EE9F076DA826D91B16BD2C7 /* Editors.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74773B1AFE03C3DFEAA56E3C /* Editors.swift */; };
+		5C72C0C80543D3B308CDD6C0 /* HopFont.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5981DEAD00424310BFB49A90 /* HopFont.swift */; };
 		707DA0B14D0713E3B9E23E28 /* DeckView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4518F26958F8E6CED6E76D6 /* DeckView.swift */; };
 		76ACA90D8766ED3DB2828323 /* PairQRScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBA7B52FFA4631720EA47ABE /* PairQRScanner.swift */; };
 		77C7C4A6E884E7D1B91BE56A /* CompanionFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 886F42120CCEABFEF29C2251 /* CompanionFlowTests.swift */; };
 		889803F8AFFC3A1F5772B783 /* ConnectionSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = F5CB2D065ED9061C0E30B0E0 /* ConnectionSettings.swift */; };
+		A3CD42B49312298A85CD8540 /* DMSans-Bold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = 51A714D58EA48866E75D3D13 /* DMSans-Bold.ttf */; };
 		A64B910BCC7C977E471E7586 /* DeckStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 43FDB2BC135410399C99AF4D /* DeckStore.swift */; };
 		B38E5B5882B468FFE745ACF2 /* PinnedTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5365044415C2C0C7EBE7F570 /* PinnedTransport.swift */; };
 		B50917CD147930C781068189 /* ConnectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4AA1853E68869699629AC55 /* ConnectionTests.swift */; };
+		B568F368F07720F284C56572 /* DMSans-SemiBold.ttf in Resources */ = {isa = PBXBuildFile; fileRef = EA8163AECDC9D1822598BAF5 /* DMSans-SemiBold.ttf */; };
 		BA586607FBE0FFAE00079D13 /* DeckStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72A18B004F239FBB49163812 /* DeckStoreTests.swift */; };
 		CE45EF0B4E414B830C0E95ED /* MacConnection.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9B3EF18E6EBF1EB002E4D74 /* MacConnection.swift */; };
 		DEA1739E42F255ED6A51DDE1 /* BunnyHopApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DC6853CEAF0CCE23ABFED6C /* BunnyHopApp.swift */; };
@@ -45,11 +52,16 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		0DA84E4D04045BC01F261C5A /* HopFontTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HopFontTests.swift; sourceTree = "<group>"; };
+		1DB9695EF7EA0F8828F6CF4A /* DMSans-Regular.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "DMSans-Regular.ttf"; sourceTree = "<group>"; };
 		43FDB2BC135410399C99AF4D /* DeckStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckStore.swift; sourceTree = "<group>"; };
 		49D50421E5D336A46744D612 /* BunnyHopUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BunnyHopUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		50D711985FA7956287946FE1 /* PairingInvite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingInvite.swift; sourceTree = "<group>"; };
+		51A714D58EA48866E75D3D13 /* DMSans-Bold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "DMSans-Bold.ttf"; sourceTree = "<group>"; };
 		5365044415C2C0C7EBE7F570 /* PinnedTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PinnedTransport.swift; sourceTree = "<group>"; };
+		5981DEAD00424310BFB49A90 /* HopFont.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HopFont.swift; sourceTree = "<group>"; };
 		68396974297A8D0C4651C052 /* MacDiscovery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacDiscovery.swift; sourceTree = "<group>"; };
+		6A347A90B0CBBC477C258516 /* Fredoka-Variable.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "Fredoka-Variable.ttf"; sourceTree = "<group>"; };
 		6A8F65769D625AA3E5F8CC14 /* FirstHopView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FirstHopView.swift; sourceTree = "<group>"; };
 		72A18B004F239FBB49163812 /* DeckStoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckStoreTests.swift; sourceTree = "<group>"; };
 		74773B1AFE03C3DFEAA56E3C /* Editors.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Editors.swift; sourceTree = "<group>"; };
@@ -63,7 +75,9 @@
 		BCB7884330D9CF8F866EA259 /* DeckUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckUITests.swift; sourceTree = "<group>"; };
 		BD2703EE9CAB7316E6194EE7 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		D4AA1853E68869699629AC55 /* ConnectionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionTests.swift; sourceTree = "<group>"; };
+		D59C179BED2CE64BB19C8D8E /* DMSans-Medium.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "DMSans-Medium.ttf"; sourceTree = "<group>"; };
 		E0637D95578306BE865A1E3C /* BunnyHopTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = BunnyHopTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		EA8163AECDC9D1822598BAF5 /* DMSans-SemiBold.ttf */ = {isa = PBXFileReference; lastKnownFileType = file; path = "DMSans-SemiBold.ttf"; sourceTree = "<group>"; };
 		F5CB2D065ED9061C0E30B0E0 /* ConnectionSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionSettings.swift; sourceTree = "<group>"; };
 		F9B3EF18E6EBF1EB002E4D74 /* MacConnection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacConnection.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -75,6 +89,7 @@
 				886F42120CCEABFEF29C2251 /* CompanionFlowTests.swift */,
 				D4AA1853E68869699629AC55 /* ConnectionTests.swift */,
 				72A18B004F239FBB49163812 /* DeckStoreTests.swift */,
+				0DA84E4D04045BC01F261C5A /* HopFontTests.swift */,
 			);
 			path = Tests;
 			sourceTree = "<group>";
@@ -90,6 +105,7 @@
 				B4518F26958F8E6CED6E76D6 /* DeckView.swift */,
 				74773B1AFE03C3DFEAA56E3C /* Editors.swift */,
 				6A8F65769D625AA3E5F8CC14 /* FirstHopView.swift */,
+				5981DEAD00424310BFB49A90 /* HopFont.swift */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -116,6 +132,19 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		BE81C744F794C2D986229AF8 /* fonts */ = {
+			isa = PBXGroup;
+			children = (
+				51A714D58EA48866E75D3D13 /* DMSans-Bold.ttf */,
+				D59C179BED2CE64BB19C8D8E /* DMSans-Medium.ttf */,
+				1DB9695EF7EA0F8828F6CF4A /* DMSans-Regular.ttf */,
+				EA8163AECDC9D1822598BAF5 /* DMSans-SemiBold.ttf */,
+				6A347A90B0CBBC477C258516 /* Fredoka-Variable.ttf */,
+			);
+			name = fonts;
+			path = ../design/fonts;
+			sourceTree = "<group>";
+		};
 		DBD7A5850766F1734EFABE88 /* UITests */ = {
 			isa = PBXGroup;
 			children = (
@@ -130,6 +159,7 @@
 				BD2703EE9CAB7316E6194EE7 /* Assets.xcassets */,
 				41FA27EA6597BC40428D7E43 /* App */,
 				4A76DEFCD9E35D47E611B5C4 /* Connection */,
+				BE81C744F794C2D986229AF8 /* fonts */,
 				1368415AFC9767F0140A0214 /* Tests */,
 				DBD7A5850766F1734EFABE88 /* UITests */,
 				A4D68EFDA00E480770E3260B /* Products */,
@@ -234,6 +264,11 @@
 			buildActionMask = 2147483647;
 			files = (
 				4D3A96DFDA1A2E5ACEA4A228 /* Assets.xcassets in Resources */,
+				A3CD42B49312298A85CD8540 /* DMSans-Bold.ttf in Resources */,
+				1A4A3E6883A3D5FB271DC90C /* DMSans-Medium.ttf in Resources */,
+				44B8A333EEF0A0850D2134B6 /* DMSans-Regular.ttf in Resources */,
+				B568F368F07720F284C56572 /* DMSans-SemiBold.ttf in Resources */,
+				14CE317047B75077E2227742 /* Fredoka-Variable.ttf in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -255,6 +290,7 @@
 				77C7C4A6E884E7D1B91BE56A /* CompanionFlowTests.swift in Sources */,
 				B50917CD147930C781068189 /* ConnectionTests.swift in Sources */,
 				BA586607FBE0FFAE00079D13 /* DeckStoreTests.swift in Sources */,
+				04F595AF6388AFD77D6DACA5 /* HopFontTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -270,6 +306,7 @@
 				707DA0B14D0713E3B9E23E28 /* DeckView.swift in Sources */,
 				4EE9F076DA826D91B16BD2C7 /* Editors.swift in Sources */,
 				3FBD2639A7EA4271D2DBA477 /* FirstHopView.swift in Sources */,
+				5C72C0C80543D3B308CDD6C0 /* HopFont.swift in Sources */,
 				CE45EF0B4E414B830C0E95ED /* MacConnection.swift in Sources */,
 				1D8A14E5AF603567A49F3478 /* MacDiscovery.swift in Sources */,
 				76ACA90D8766ED3DB2828323 /* PairQRScanner.swift in Sources */,

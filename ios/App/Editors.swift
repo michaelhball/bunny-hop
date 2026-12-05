@@ -25,7 +25,7 @@ struct NameEditor: View {
                         .textInputAutocapitalization(keyboard == .URL ? .never : .sentences)
                         .disableAutocorrection(keyboard == .URL)
                         .submitLabel(.done).onSubmit(submit).disabled(saving)
-                    if !problem.isEmpty { Text(problem).font(.footnote).foregroundColor(.orange) }
+                    if !problem.isEmpty { Text(problem).font(HopFont.text(.footnote)).foregroundColor(.orange) }
                 }
             }
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
