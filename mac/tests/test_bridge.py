@@ -71,7 +71,7 @@ class BridgeTest(unittest.TestCase):
             try:
                 self.assertTrue(reading.wait(2))
                 self.assertEqual(self.send("POST", "/mic")[0], 200)
-                run.assert_called_once_with("open", "-g", "superwhisper://record")
+                run.assert_called_once_with("/usr/bin/open", "-g", "-b", "com.superduper.superwhisper", "superwhisper://record")
             finally:
                 release.set()
                 thread.join()

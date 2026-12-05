@@ -46,6 +46,11 @@ def run(*args):
     return proc.stdout.rstrip("\n")
 
 
+def superwhisper_record(verb=None):
+    url = "superwhisper://record" + ("/" + verb if verb else "")
+    run("/usr/bin/open", "-g", "-b", "com.superduper.superwhisper", url)
+
+
 def window_name(value):
     # tmux vis-escapes a literal backslash and a dollar before a variable name.
     return re.sub(r"\\\$(?=[a-zA-Z_{])", "$", value.replace("\\\\", "\\"))
@@ -82,7 +87,7 @@ class Deck:
         self.claude = claude_activity.ClaudeActivity()
         self.codex = codex_activity.CodexActivity()
         self.dictation = Dictation(
-            lambda verb: run("open", "-g", "-b", "com.superduper.superwhisper", "superwhisper://record/" + verb),
+            superwhisper_record,
             lambda op: self.mac_apps.call({"op": op}),
         )
 
@@ -345,7 +350,7 @@ class Deck:
         elif path == "/mic":
             if self.dictation.owner:
                 raise ValueError("Finish the current recording first.")
-            run("open", "-g", "superwhisper://record")
+            superwhisper_record()
         elif path in ("/slack/todos", "/slack/unread-activity", "/slack/unread-threads"):
             self.mac_apps.call({"op": "slackView", "app": APPS["slack"], "view": path.rsplit("/", 1)[1]})
         elif path.startswith("/slack/channel/"):
