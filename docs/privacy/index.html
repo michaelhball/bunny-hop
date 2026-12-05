@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>bunnyhop privacy policy</title>
+  <style>
+    :root { color-scheme: light dark; font-family: system-ui, sans-serif; line-height: 1.6; }
+    body { margin: 0; }
+    main { max-width: 67ch; margin: auto; padding: 2rem 1.25rem 4rem; overflow-wrap: anywhere; }
+    h1, h2 { line-height: 1.2; text-wrap: balance; }
+    h2 { margin-top: 2rem; font-size: 1.25rem; }
+    a { text-underline-offset: .15em; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>bunnyhop privacy policy</h1>
+  <p>Effective <time datetime="2026-12-05">5 December 2026</time></p>
+  <p>Michael Ball develops bunnyhop. The Android app turns your phone into a remote control for your Mac.
+    Your phone and the bunnyhop Mac companion communicate directly over your local network. You can use
+    them without a bunnyhop account. The developer does not receive your button presses, layout or Mac activity.
+    bunnyhop has no advertising, analytics or third-party crash reporting SDKs and does not sell personal data.</p>
+
+  <h2>Pairing your phone and Mac</h2>
+  <p>If you choose to scan a pairing code, bunnyhop uses your phone’s camera to read it on the device.
+    The scanner processes camera frames in memory and discards them. You can also paste a pairing link without using the camera.
+    The code contains the Mac’s local network address, certificate fingerprint and a short-lived, single-use invitation.</p>
+  <p>After you confirm, the Mac receives your phone’s device name (or model) to identify it in the menu bar.
+    The devices use encrypted TLS connections, and the phone checks the Mac’s certificate against the fingerprint
+    in the code. The phone encrypts the saved pairing details with a key in Android Keystore.
+    The Mac stores the phone’s name and a hash of its pairing credential. The phone uses local network discovery
+    to find the same Mac again when its address changes.</p>
+
+  <h2>What your buttons can show and do</h2>
+  <p>To display available destinations, the Mac can send your phone app names and icons, window and terminal tab
+    titles, tmux session and window names, active commands, and identifiers for those items. If you use chat or
+    Slack shortcuts, this can also include project, chat or channel names and IDs, pinned order, and activity such
+    as whether a chat is working or ready. Chat shortcuts use navigation details. They do not transfer message histories.</p>
+  <p>Tapping a button sends the selected action and destination to your Mac. Renaming a tmux window also sends the
+    new name you enter. If you choose a shortcut from a copied link, the companion reads the Mac clipboard at
+    that time and returns the destination from a supported link. Your phone stores your pages, button labels,
+    destination identifiers, button order and preferences in the app’s private storage and caches Mac app icons.</p>
+
+  <h2>Dictation</h2>
+  <p>The Dictate button sends recording controls to Superwhisper on your Mac. The Android app does not use your
+    phone’s microphone or receive the recording or transcript. Superwhisper inserts text into the active Mac app.
+    If you enable “Press Return after dictation,” that app may also submit the text. Superwhisper’s model choices
+    determine whether audio or text is processed locally or sent to a cloud provider.
+    <a href="https://superwhisper.com/privacy">Superwhisper privacy policy</a></p>
+
+  <h2>Keeping and deleting data</h2>
+  <p>Your layout and preferences stay on your phone across app updates. You can remove individual pages and buttons.
+    To erase all local bunnyhop data, including the pairing and cached icons, clear storage under
+    <strong>Android Settings → Apps → bunnyhop → Storage</strong>, or uninstall the app. bunnyhop excludes its
+    saved preferences from Android cloud backup and device transfer.</p>
+  <p>Choose <strong>Disconnect</strong> in the bunnyhop Mac menu to revoke the phone and remove its pairing record
+    from the Mac. Your phone can keep its layout for a future pairing. Superwhisper and the apps you control
+    manage their own recordings, transcripts and other content.</p>
+
+  <h2>Google Play and this website</h2>
+  <p>If you install bunnyhop from Google Play and opt in to sharing Android usage and diagnostics with Google,
+    Google may provide the developer with anonymous reports about crashes and performance.
+    <a href="https://developer.android.com/google/play/vitals">About Android vitals</a></p>
+  <p>GitHub Pages hosts this policy. When you visit the page, GitHub logs your IP address for security.
+    <a href="https://docs.github.com/en/pages/getting-started-with-github-pages/what-is-github-pages#data-collection">GitHub Pages data collection</a></p>
+
+  <h2>Privacy questions</h2>
+  <p>To ask a question or request access, correction or deletion of information you have sent to the developer,
+    email Michael Ball at <a href="mailto:michael.h.s.ball+bunnyhop@gmail.com">michael.h.s.ball+bunnyhop@gmail.com</a>.
+    If you email, your address and message are used to handle your request and kept as long as needed for that
+    purpose or as required by law.</p>
+</main>
+</body>
+</html>
