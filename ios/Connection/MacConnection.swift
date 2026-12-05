@@ -67,6 +67,7 @@ private final class PairingVault {
 final class MacConnection {
     private let record: Credentials
     private let generation: UUID
+    private let transport: PinnedTransport
     private let https: URLSession
     var host: String { record.host }
     var identityFingerprint: String { record.fingerprint }
@@ -74,7 +75,7 @@ final class MacConnection {
     private init(_ record: Credentials, generation: UUID) {
         self.record = record
         self.generation = generation
-        let transport = PinnedTransport(host: record.host, port: record.port, fingerprint: record.fingerprint)
+        transport = PinnedTransport(host: record.host, port: record.port, fingerprint: record.fingerprint)
         https = URLSession(configuration: transport.configuration(), delegate: transport, delegateQueue: nil)
     }
 
@@ -145,8 +146,8 @@ final class MacConnection {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (data, response) = try await https.data(for: request)
-        guard let http = response as? HTTPURLResponse, http.url == url, data.count <= 4 * 1024 * 1024 else {
+        let (data, response) = try await transport.payload(for: request, using: https)
+        guard let http = response as? HTTPURLResponse, http.url == url else {
             throw ConnectionError("The Mac returned an invalid response.")
         }
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]

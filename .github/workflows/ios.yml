@@ -2,9 +2,9 @@ name: iPhone CI
 on:
   push:
     branches: ['**']
-    paths: ['ios/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'mac/companion.py', 'mac/bunny_hop.py', 'mac/dictation.py', 'mac/codex_activity.py', '.github/workflows/ios.yml']
   pull_request:
-    paths: ['ios/**', '.github/workflows/ios.yml']
+    paths: ['ios/**', 'mac/companion.py', 'mac/bunny_hop.py', 'mac/dictation.py', 'mac/codex_activity.py', '.github/workflows/ios.yml']
   workflow_dispatch:
 permissions:
   contents: read

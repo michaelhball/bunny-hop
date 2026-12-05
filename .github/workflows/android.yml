@@ -3,9 +3,9 @@ on:
   push:
     branches: [main]
     tags: ['android-v*']
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'mac/companion.py', 'mac/bunny_hop.py', 'mac/dictation.py', 'mac/codex_activity.py', '.github/workflows/android.yml']
   pull_request:
-    paths: ['android/**', '.github/workflows/android.yml']
+    paths: ['android/**', 'mac/companion.py', 'mac/bunny_hop.py', 'mac/dictation.py', 'mac/codex_activity.py', '.github/workflows/android.yml']
   workflow_dispatch:
 permissions:
   contents: read

@@ -58,8 +58,9 @@ struct ConnectionSettings: View {
                     Picker("Dictate button", selection: $store.holdToDictate) {
                         Text("Tap to start and finish").tag(false)
                         Text("Hold to dictate").tag(true)
-                    }
+                    }.accessibilityIdentifier("dictation-mode")
                     Toggle("Press Return after dictation", isOn: $store.sendDictation)
+                        .accessibilityIdentifier("dictation-return")
                 } header: { Text("Dictation") } footer: {
                     Text("Uses Superwhisper’s Send shortcut on your Mac.")
                 }

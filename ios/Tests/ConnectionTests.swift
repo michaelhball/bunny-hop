@@ -27,7 +27,7 @@ final class ConnectionTests: XCTestCase {
         }
     }
 
-    func testTrustRequiresExactLeafAndCurrentValidity() throws {
+    func testTrustRequiresExactLeafAndCurrentValidity() async throws {
         let der = try XCTUnwrap(Data(base64Encoded: certificate, options: .ignoreUnknownCharacters))
         let cert = try XCTUnwrap(SecCertificateCreateWithData(nil, der as CFData))
         var result: SecTrust?
@@ -48,6 +48,25 @@ final class ConnectionTests: XCTestCase {
         XCTAssertFalse(right.configuration().allowsCellularAccess)
     }
 
+    func testReplySizeLimitWithAndWithoutContentLength() async throws {
+        let transport = PinnedTransport(host: "fixture.invalid", port: 443, fingerprint: digest, maxReply: 8)
+        let config = transport.configuration()
+        config.protocolClasses = [SizeFixture.self]
+        let session = URLSession(configuration: config, delegate: transport, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        for path in ["announced", "streamed", "fits"] {
+            let url = try XCTUnwrap(URL(string: "https://fixture.invalid/" + path))
+            do {
+                let (data, _) = try await transport.payload(for: URLRequest(url: url), using: session)
+                XCTAssertEqual(path, "fits")
+                XCTAssertEqual(String(decoding: data, as: UTF8.self), "12345678")
+            } catch {
+                XCTAssertNotEqual(path, "fits")
+                XCTAssertEqual(error.localizedDescription, "The Mac response is too large.")
+            }
+        }
+    }
+
     // Public, self-signed test certificate. No private key is part of the fixture.
     private let certificate = """
 MIICwjCCAaoCCQCdNYRjiTr/SjANBgkqhkiG9w0BAQsFADAjMSEwHwYDVQQDDBhidW5ueS1ob3At
@@ -64,4 +83,20 @@ g/gPwIU3dAt2Z802KaDQNZ6YXkJYZJ6Wu93qdHHnhee/AGrCSL2i4aKT501rbjYvueyVt/AQDxTv
 YAVfmDG+uQy22zhL3/MT9hbgpKgY93FaXQvZ8YBhbib9YXxhEnh/MZ2/qCqgoJrf1fnADIosclJ1
 XW0pD4BDYskay7XX1LE5letjgHlZapo5umU=
 """
+}
+
+// In-memory replies exercise URLSession's delegate callbacks using at most nine bytes.
+private final class SizeFixture: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { request.url?.host == "fixture.invalid" }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let length: Int = switch url.lastPathComponent { case "announced": 9; case "fits": 8; default: -1 }
+        let response = URLResponse(url: url, mimeType: "text/plain", expectedContentLength: length, textEncodingName: "utf-8")
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("1234".utf8))
+        client?.urlProtocol(self, didLoad: Data((url.lastPathComponent == "fits" ? "5678" : "56789").utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
 }

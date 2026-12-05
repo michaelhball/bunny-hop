@@ -187,9 +187,13 @@ struct DeckView: View {
         .sheet(item: $sheet, onDismiss: {
             if let link = scannedLink { scannedLink = nil; show(.setup(link)) }
         }) { item in sheetBody(item.content) }
-        .alert(item: $deletion) { value in
-            Alert(title: Text(value.title), message: Text(value.message),
-                  primaryButton: .destructive(Text("Delete"), action: value.remove), secondaryButton: .cancel())
+        .alert(deletion?.title ?? "", isPresented: Binding(get: { deletion != nil }, set: {
+            if !$0 { deletion = nil }
+        }), presenting: deletion) { value in
+            Button("Delete", role: .destructive, action: value.remove).accessibilityIdentifier("confirm-delete")
+            Button("Cancel", role: .cancel) {}
+        } message: { value in
+            Text(value.message)
         }
         .onOpenURL { url in if url.scheme?.lowercased() == "bunnyhop" { show(.setup(url.absoluteString)) } }
     }
@@ -365,7 +369,8 @@ struct HopTile: View {
                 if let subtitle { Text(subtitle).font(.caption).foregroundColor(HopColor.muted).lineLimit(2) }
                 if let activity, let status = activityLabel(activity) {
                     HStack(spacing: 4) { Circle().fill(status.1).frame(width: 7, height: 7); Text(status.0).font(.caption.weight(.medium)) }
-                        .foregroundColor(status.1).accessibilityLabel((app == "com.openai.codex" ? "Codex " : "Claude ") + status.0)
+                        .foregroundColor(status.1).accessibilityElement(children: .ignore)
+                        .accessibilityLabel((app == "com.openai.codex" ? "Codex " : "Claude ") + status.0)
                 }
             }
             Spacer(minLength: 0)

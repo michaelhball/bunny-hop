@@ -2,12 +2,24 @@ import CryptoKit
 import Foundation
 import Security
 
-final class PinnedTransport: NSObject, URLSessionTaskDelegate {
+final class PinnedTransport: NSObject, URLSessionDataDelegate {
+    private let maxReply: Int
+    private final class Reply {
+        let finish: CheckedContinuation<(Data, URLResponse), Error>
+        var bytes = Data()
+        var response: URLResponse?
+        var error: Error?
+        init(_ finish: CheckedContinuation<(Data, URLResponse), Error>) { self.finish = finish }
+    }
+    private let lock = NSLock()
+    private var replies: [Int: Reply] = [:]
+
     let host: String
     let port: Int
     let fingerprint: String
 
-    init(host: String, port: Int, fingerprint: String) {
+    init(host: String, port: Int, fingerprint: String, maxReply: Int = 4 * 1024 * 1024) {
+        self.maxReply = maxReply
         self.host = host
         self.port = port
         self.fingerprint = fingerprint
@@ -26,6 +38,55 @@ final class PinnedTransport: NSObject, URLSessionTaskDelegate {
         config.connectionProxyDictionary = ["HTTPEnable": false, "HTTPSEnable": false, "SOCKSEnable": false,
                                             "ProxyAutoConfigEnable": false, "ProxyAutoDiscoveryEnable": false]
         return config
+    }
+
+    func payload(for request: URLRequest, using session: URLSession) async throws -> (Data, URLResponse) {
+        let task = session.dataTask(with: request)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { finish in
+                lock.lock()
+                guard !Task.isCancelled else {
+                    lock.unlock(); task.cancel(); finish.resume(throwing: CancellationError()); return
+                }
+                replies[task.taskIdentifier] = Reply(finish)
+                lock.unlock()
+                task.resume()
+            }
+        } onCancel: { task.cancel() }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        lock.lock()
+        let reply = replies[dataTask.taskIdentifier]
+        let allow = reply != nil && response.expectedContentLength <= maxReply
+        reply?.response = response
+        if !allow { reply?.error = ConnectionError("The Mac response is too large.") }
+        lock.unlock()
+        completionHandler(allow ? .allow : .cancel)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        lock.lock()
+        guard let reply = replies[dataTask.taskIdentifier], reply.error == nil else { lock.unlock(); return }
+        if data.count > maxReply - reply.bytes.count {
+            reply.error = ConnectionError("The Mac response is too large.")
+            lock.unlock()
+            dataTask.cancel()
+        } else {
+            reply.bytes.append(data)
+            lock.unlock()
+        }
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        lock.lock()
+        let reply = replies.removeValue(forKey: task.taskIdentifier)
+        lock.unlock()
+        guard let reply else { return }
+        if let error = reply.error ?? error { reply.finish.resume(throwing: error) }
+        else if let response = reply.response { reply.finish.resume(returning: (reply.bytes, response)) }
+        else { reply.finish.resume(throwing: ConnectionError("The Mac returned no response.")) }
     }
 
     func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,

@@ -2,6 +2,7 @@
 """Build and test on a disposable, unpaired iPhone simulator with a temporary TLS companion."""
 import argparse
 import os
+import re
 from pathlib import Path
 from types import SimpleNamespace
 import subprocess
@@ -16,6 +17,7 @@ from uuid import UUID
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from mac import companion
+from mac.dictation import Dictation
 
 WORK = ("11111111-1111-4111-8111-111111111111", "741-900/$0", "$0:@1", "Work")
 PERSONAL = ("22222222-2222-4222-8222-222222222222", "741-900/$1", "$1:@2", "Personal")
@@ -23,6 +25,8 @@ TARGET = "/tmux/741-900/" + PERSONAL[2]
 COMPLETE = "Fixture hop then dictate complete."
 FIRST_APP = "/apps/org.example.Notes"
 CHAT = "cafecafe-1111-4111-8111-0123456789ab"
+CHAT_ROUTE = "/chat/codex/" + CHAT
+MIC = re.compile(r"/mic/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})/(start|start-send|keep|stop|finish)")
 
 
 class FixtureDeck:
@@ -32,17 +36,25 @@ class FixtureDeck:
         self.actions = []
         self.selections = set()
         self.app_taps = 0
+        self.chat_taps = 0
+        self.record_events = []
+        self.dictation = Dictation(self.record_events.append, self.record_events.append)
+        self.window_name = "Other window"
+        self.offline = False
+        self.stale_window = False
+        self.renames = 0
         self.codex = SimpleNamespace(snapshot=self.chat_states)
 
     def chat_states(self, wanted):
         assert wanted == {CHAT}
         with self.lock:
-            return {CHAT: "idle" if self.actions else "busy"}
+            return {CHAT: "idle" if self.actions or self.chat_taps else "busy"}
 
     def mac_target(self, path, listing=False):
         assert path == "/apps" and listing
         return {"items": [{"id": "org.example.Notes", "name": "Notes", "running": True},
-                          {"id": "org.example.Closed", "name": "Closed app", "running": False}]}
+                          {"id": "org.example.Closed", "name": "Closed app", "running": False},
+                          {"id": "com.openai.codex", "name": "Codex", "running": True}]}
 
     def discover_tabs(self):
         return {"tabs": [
@@ -62,13 +74,31 @@ class FixtureDeck:
             "windows": ([{"target": selected[2], "pinRoute": "/tmux/741-900/" + selected[2],
                           "name": selected[3] + " window", "detail": "Fixture window", "active": True}]
                         if selected else []),
-            "pinWindows": [{"pinRoute": TARGET, "name": "Other window", "claudeStatus": "waiting"}],
+            "dictationControl": True,
+            "pinWindows": [{"pinRoute": TARGET, "name": self.window_name, "claudeStatus": "waiting"}],
             "sessionKey": selected[1] if selected else None,
             "notice": COMPLETE if done else "",
         }
 
+    def rename_window(self, target, name, source, server, session):
+        assert (target, source, server, session) == (PERSONAL[2], PERSONAL[0], "741-900", PERSONAL[1])
+        with self.lock:
+            self.renames += 1
+            if self.stale_window:
+                raise ValueError("This window has closed.")
+            self.window_name = name
+            return name
+
     def action(self, path, source, session):
         with self.lock:
+            if path == CHAT_ROUTE:
+                assert (source, session) == (None, None)
+                self.chat_taps += 1
+                return
+            if match := MIC.fullmatch(path):
+                assert (source, session) == (None, None)
+                self.dictation.command(match[1], match[2])
+                return
             if path == FIRST_APP:
                 assert (source, session) == (None, None)
                 self.app_taps += 1
@@ -83,13 +113,33 @@ class FixtureDeck:
 class LocalHandler(companion.LANHandler):
     """Keep the live protocol and restrict the fixture to synthetic, non-operating-system actions."""
     def do_GET(self):
+        if self.path in {"/chats/codex", "/fixture/events"}:
+            if not self.authorized():
+                return self.reply(401, {"error": "Connect the test phone."})
+            if self.path == "/chats/codex":
+                return self.reply(200, {"items": [{"id": CHAT, "name": "Design review", "pinned": True, "project": "QA"}]})
+            with self.server.deck.lock:
+                return self.reply(200, {"recording": list(self.server.deck.record_events), "renames": self.server.deck.renames})
+        if self.path == "/state" and self.server.deck.offline:
+            return self.reply(503, {"error": "Test connection unavailable."})
         if self.path not in {"/state", "/tabs", "/apps"}:
             self.close_connection = True
             return self.reply(404, {"error": "Unsupported fixture route."})
         return super().do_GET()
 
     def do_POST(self):
-        if self.path not in {"/pair", TARGET, "/mic", FIRST_APP}:
+        if self.path in {"/fixture/offline", "/fixture/online", "/fixture/stale", "/fixture/restore", "/fixture/revoke"}:
+            if not self.authorized():
+                return self.reply(401, {"error": "Connect the test phone."})
+            if self.path == "/fixture/revoke":
+                self.server.devices.revoke()
+                return self.reply(200, {"invite": self.server.devices.issue()})
+            if self.path in {"/fixture/stale", "/fixture/restore"}:
+                self.server.deck.stale_window = self.path.endswith("/stale")
+            else:
+                self.server.deck.offline = self.path.endswith("/offline")
+            return self.reply(200, {})
+        if self.path not in {"/pair", TARGET, TARGET + "/rename", "/mic", FIRST_APP, CHAT_ROUTE} and not MIC.fullmatch(self.path):
             self.close_connection = True
             return self.reply(404, {"error": "Unsupported fixture route."})
         if self.path == "/pair":
@@ -136,6 +186,7 @@ def temporary_companion(address):
             finally:
                 server.shutdown()
                 worker.join()
+                server.deck.dictation.close()
 
 
 def run(device, derived, skip_build):
@@ -154,9 +205,10 @@ def run(device, derived, skip_build):
     address = min(addresses, key=lambda ip: (addresses[ip] != "en0", addresses[ip], ip))
     # Keep both pairing identities independent. One XCTest session avoids paying
     # the simulator/test-manager startup and shutdown cost twice per CI run.
-    with temporary_companion(address) as (model, model_link), temporary_companion(address) as (ui, ui_link):
+    with (temporary_companion(address) as (model, model_link), temporary_companion(address) as (ui, ui_link),
+          temporary_companion(address) as (recovery, recovery_link)):
         env = dict(os.environ, TEST_RUNNER_BUNNYHOP_FIXTURE_INVITE=model_link,
-                   TEST_RUNNER_BUNNYHOP_UI_INVITE=ui_link)
+                   TEST_RUNNER_BUNNYHOP_UI_INVITE=ui_link, TEST_RUNNER_BUNNYHOP_RECOVERY_INVITE=recovery_link)
         subprocess.run(args + ["test-without-building"], env=env, check=True)
         if model.pair_attempts != [True, True] or not model.devices.phone:
             raise RuntimeError("Expected one pairing and one replayed-invite rejection after checking the wrong certificate.")
@@ -164,7 +216,11 @@ def run(device, derived, skip_build):
             raise RuntimeError("The simulator did not send the expected authenticated hop and microphone commands.")
         if not {WORK[:2], PERSONAL[:2]} <= model.deck.selections:
             raise RuntimeError("The simulator did not verify both page and pin session headers.")
-        if ui.pair_attempts != [True] or ui.deck.app_taps != 2 or ui.deck.actions:
+        if recovery.pair_attempts != [True, True] or recovery.deck.renames != 2 or recovery.deck.actions:
+            raise RuntimeError("The offline, stale-window and re-pair checks did not exercise the expected requests.")
+        if ui.deck.record_events != ["start", "stop", "prepareSend", "start", "dictationSend"]:
+            raise RuntimeError(f"Unexpected Mac recording actions for tap and hold: {ui.deck.record_events!r}")
+        if ui.pair_attempts != [True] or ui.deck.app_taps != 2 or ui.deck.chat_taps != 1 or ui.deck.actions:
             raise RuntimeError("Expected one UI pairing, one rejected first hop, and one successful retry.")
     print("Verified first-hop onboarding, pinned TLS, Keychain restore, independent sessions, and ordered hop/dictate.")
 
