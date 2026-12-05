@@ -1,6 +1,6 @@
 # Device testing
 
-Use the Linux CI emulator for Android UI tests. On macOS, use Gradle for builds, unit tests, and lint, and use the native companion for local-network pairing. Keep Android Debug Bridge and Android emulator processes off the Mac. Even device discovery can start a persistent ADB server. A macOS watchdog diagnostic linked that server to a kernel lock cycle with a VPN process during physical-device testing.
+Run Android UI tests on a local emulator or on the Linux CI emulator. On macOS, use Gradle for builds, unit tests, and lint, and use the native companion for local-network pairing. Never leave an Android Debug Bridge (ADB) server running on the Mac: a macOS watchdog diagnostic linked a persistent one to a kernel lock cycle with a VPN process during physical-device testing. Address every ADB command to the emulator by its serial (`adb -s emulator-5554`). When the check ends, stop the emulator with `adb -s emulator-5554 emu kill` and the server with `adb kill-server`, then confirm with `pgrep -lf adb` that no ADB process remains.
 
 Pair real phones with the Mac companion over the local network. For an explicitly requested in-place test install on an already authorized phone, use a short-lived direct USB package-installer client with macOS network access denied. Verify the installed version and APK checksum with Android's package manager. MTP file transfer alone only stages an APK in Downloads.
 
